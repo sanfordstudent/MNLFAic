@@ -16,7 +16,8 @@ An object of class \code{summary.mnlfa_ic} with tables \code{impact},
 \code{variance}, \code{effects} (item-covariate effects, including implied
 categories), \code{joint} (joint tests per categorical item covariate),
 \code{category_impact} (impact for an item of each category with no residual
-DIF) and \code{flagged} (residual DIF flagged by Benjamini-Hochberg).
+DIF) and \code{flagged} (residual DIF flagged by Benjamini-Hochberg), and
+with 3PL items \code{guessing} (their lower asymptotes, as in \code{\link[=confint]{confint()}}).
 }
 \description{
 The main results of an analysis: impact on the latent mean and

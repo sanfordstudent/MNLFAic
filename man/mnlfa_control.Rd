@@ -30,6 +30,7 @@ mnlfa_control(
   replicate_method = c("JK2", "JK2-half", "BRR"),
   fay = 0.5,
   weight_scale = c("senate", "house"),
+  guessing_prior = c(5, 17),
   seed = NULL,
   verbose = FALSE
 )
@@ -129,6 +130,15 @@ groups contribute in proportion to their samples). The terms follow the
 IEA's student senate and house weights. The overall total is always the
 number of persons. Without \code{weight_by} the two are identical. Cannot be
 changed with \code{\link[=infer]{infer()}}.}
+
+\item{guessing_prior}{Prior for estimated lower asymptotes of 3PL items
+(\code{guessing} \code{NA} in \code{\link[=mnlfa_ic]{mnlfa_ic()}}; experimental): \code{c(alpha, beta)} of a
+Beta prior, both at least 1 (default \code{c(5, 17)}, with mode 0.2), or \code{NULL}
+for none (plain maximum likelihood, the same as \code{c(1, 1)}). With a prior,
+Stage 1 maximizes the log-likelihood plus the log prior (the posterior
+mode), and the covariance includes the prior's curvature. Without one,
+estimates can approach 0, where the standard errors are unreliable (a
+warning says so). Cannot be changed with \code{\link[=infer]{infer()}}.}
 
 \item{seed}{Optional seed for the bootstrap draws. The caller's random-number
 stream is left unchanged. A seed reproduces results exactly on the same

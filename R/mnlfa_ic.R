@@ -48,13 +48,15 @@
 #'   all `"1PL"` items share one slope and the `"2PL"` items have their own.
 #'   With only 1PL items, the difficulty and slope-intercept forms (see
 #'   [mnlfa_control()]) differ only by the common slope. `"3PL"`
-#'   (experimental): a 2PL item with a lower asymptote (guessing) given in
-#'   `guessing`; see Details.
-#' @param guessing Lower asymptotes of the 3PL items (experimental): one
-#'   number for all 3PL items, or one value per item (in the order of the
-#'   columns of `responses`, or named by item; `NA` for items that are not
-#'   3PL). The asymptotes are fixed at these values, e.g. 1 / (number of
-#'   response options); estimating them is not available yet.
+#'   (experimental): a 2PL item with a lower asymptote (guessing), fixed or
+#'   estimated (see `guessing` and Details).
+#' @param guessing Lower asymptotes of the 3PL items (experimental): `NULL`
+#'   (default; every 3PL item's asymptote is estimated), one number for all
+#'   3PL items (fixed at that value, e.g. 1 / (number of response options)), or
+#'   one value per item (in the order of the columns of `responses`, or named
+#'   by item): a number fixes the asymptote, `NA` means it is estimated (and
+#'   is required for items that are not 3PL). Estimated asymptotes have the
+#'   prior set by `guessing_prior` in [mnlfa_control()].
 #' @param cluster Optional cluster identifier (vector with one value per
 #'   person, or the name of a column of `person_data`). Adds a cluster-robust
 #'   covariance for inference, or, with
@@ -102,12 +104,21 @@
 #'
 #'   **3PL items (experimental).** A 3PL item's probability of a correct
 #'   response is \eqn{c_j + (1 - c_j)} times the 2PL probability, with the
-#'   lower asymptote \eqn{c_j} fixed at its value in `guessing`. DIF and
-#'   item-covariate effects remain shifts in difficulty (or intercepts), and
-#'   the asymptotes have no DIF. The identification of DIF is unchanged: the
-#'   asymptotes are not affected by shifts of the latent mean. If guessing
-#'   differs between groups of persons, that difference appears as difficulty
-#'   DIF, mostly for hard items.
+#'   lower asymptote \eqn{c_j}, fixed at its value in `guessing` or estimated.
+#'   DIF and item-covariate effects remain shifts in difficulty (or
+#'   intercepts), and the asymptotes have no DIF. The identification of DIF is
+#'   unchanged: the asymptotes are not affected by shifts of the latent mean.
+#'   If guessing differs between groups of persons, that difference appears as
+#'   difficulty DIF, mostly for hard items.
+#'
+#'   Estimated asymptotes are notoriously unstable by maximum likelihood, so by
+#'   default they have a Beta(5, 17) prior (mode 0.2; see `guessing_prior` in
+#'   [mnlfa_control()]): Stage 1 then maximizes the log-likelihood plus the log
+#'   prior, and its covariance (model-based, cluster-robust or replicate)
+#'   includes the prior's curvature. The prior's influence vanishes as the
+#'   sample grows. Estimating asymptotes needs many responses from persons of
+#'   low ability; without a prior, an estimate can approach 0, and a warning
+#'   says so. Use [confint()] with `"guessing"` for their intervals.
 #'
 #' @return An object of class `mnlfa_ic`; see [summary.mnlfa_ic()],
 #'   [dif_table()], [coef.mnlfa_ic()], [confint.mnlfa_ic()], [diagnose()] and
@@ -138,11 +149,12 @@ mnlfa_ic <- function(responses, person_data, person, item_data = NULL, item = NU
   cl_fit <- if (weighted && is.null(prep$cluster) && is.null(prep$replicates)) seq_len(nrow(prep$dat)) else prep$cluster
   dat <- prep$dat; x <- prep$x; J <- ncol(dat); K <- ncol(x)
   ity <- .prepare_itemtype(itemtype, colnames(dat), guessing)
-  if (is.null(start)) start <- .default_start(dat, K, ity$guess)
+  g0 <- ity$guess; if (!is.null(ity$gest)) g0[ity$gest] <- .guess_start(control$guessing_prior)
+  if (is.null(start)) start <- .default_start(dat, K, g0)
 
   fit <- .fit_stage1(dat, x, start, anchor = control$anchor, cluster = cl_fit, weights = prep$weights,
                      replicates = prep$replicates, replicate_method = control$replicate_method, fay = control$fay,
-                     onepl = ity$onepl, guess = ity$guess,
+                     onepl = ity$onepl, guess = g0, guess_est = ity$gest, guess_prior = control$guessing_prior,
                      em_tol = control$em_tol, em_stall = control$em_stall, newton_tol = control$newton_tol,
                      max_newton = control$max_newton, n_nodes = control$n_nodes,
                      max_fallback = control$max_fallback, fallback_em_iter = control$fallback_em_iter,
@@ -218,7 +230,8 @@ mnlfa_ic <- function(responses, person_data, person, item_data = NULL, item = NU
 infer <- function(object, ...) {
   if (!inherits(object, "mnlfa_ic")) stop("`object` must be an mnlfa_ic fit.", call. = FALSE)
   changes <- list(...)
-  fixed <- c("item_omit", "item_standardize", "weight_scale", "anchor", "n_nodes", "em_tol", "em_stall", "newton_tol",
+  fixed <- c("item_omit", "item_standardize", "weight_scale", "guessing_prior", "anchor", "n_nodes", "em_tol",
+             "em_stall", "newton_tol",
              "max_newton", "max_fallback", "fallback_em_iter")
   if (any(names(changes) %in% fixed))
     stop("These settings need a new fit with mnlfa_ic(): ", paste(intersect(names(changes), fixed), collapse = ", "),

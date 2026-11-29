@@ -108,10 +108,11 @@ mnlfa_fit <- function(responses, x, start = NULL, cluster = NULL, weights = NULL
   if (nrow(x) != nrow(dat)) stop("`x` must have one row per person.", call. = FALSE)
   if (is.null(colnames(x))) colnames(x) <- paste0("x", seq_len(ncol(x)))
   ity <- .prepare_itemtype(itemtype, if (is.null(colnames(dat))) seq_len(ncol(dat)) else colnames(dat), guessing)
-  if (is.null(start)) start <- .default_start(dat, ncol(x), ity$guess)
+  g0 <- ity$guess; if (!is.null(ity$gest)) g0[ity$gest] <- .guess_start(control$guessing_prior)
+  if (is.null(start)) start <- .default_start(dat, ncol(x), g0)
   fit <- .fit_stage1(dat, x, start, anchor = control$anchor, cluster = cluster, weights = weights,
                      replicates = replicates, replicate_method = control$replicate_method, fay = control$fay,
-                     onepl = ity$onepl, guess = ity$guess,
+                     onepl = ity$onepl, guess = g0, guess_est = ity$gest, guess_prior = control$guessing_prior,
                      em_tol = control$em_tol, em_stall = control$em_stall, newton_tol = control$newton_tol,
                      max_newton = control$max_newton, n_nodes = control$n_nodes,
                      max_fallback = control$max_fallback, fallback_em_iter = control$fallback_em_iter,

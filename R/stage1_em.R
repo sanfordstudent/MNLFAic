@@ -54,6 +54,91 @@
   out
 }
 
+# Terms for estimated asymptotes, in their logit g_j = logit(c_j), for the
+# items in `gest` (logical J-vector; columns in item order). With s = plogis(e),
+# P = c + (1 - c) s, Q = 1 - P = (1 - c)(1 - s), k = c (1 - c), the
+# derivatives of P are P_e = (1 - c) s (1 - s), P_g = (1 - s) k,
+# P_ee = P_e (1 - 2 s), P_eg = -s (1 - s) k, P_gg = (1 - s) k (1 - 2 c), and
+# with l_P = (y - P) / (P Q) and A = y / P^2 + (1 - y) / Q^2:
+#   Rg  = l_P P_g = (y - P) c / P                (complete-data score in g)
+#   Vxy = A P_x P_y - l_P P_xy                   (negative complete-data Hessian)
+#   Fxy = P_x P_y / (P Q)                        (Fisher's weight)
+# for (x, y) = (e, g) and (g, g). All N x n_est, times obs.
+.resp_guess_terms <- function(e, y0, obs, guess, gest, hessian = FALSE) {
+  je <- which(gest)
+  N <- nrow(e)
+  cg <- rep(guess[je], each = N)
+  e  <- e[, je, drop = FALSE]; y <- y0[, je, drop = FALSE]; o <- obs[, je, drop = FALSE]
+  s  <- stats::plogis(e); s1 <- stats::plogis(-e)
+  P  <- cg + (1 - cg) * s; Q <- (1 - cg) * s1
+  k  <- cg * (1 - cg)
+  out <- list(Rg = (y - P) * cg / P * o)
+  if (hessian) {
+    lP <- (y - P) / (P * Q)
+    A  <- y / P^2 + (1 - y) / Q^2
+    Pe <- (1 - cg) * s * s1; Pg <- s1 * k
+    out$Veg <- (A * Pe * Pg + lP * s * s1 * k) * o
+    out$Vgg <- (A * Pg^2 - lP * Pg * (1 - 2 * cg)) * o
+    out$Feg <- Pe * Pg / (P * Q) * o
+    out$Fgg <- Pg^2 / (P * Q) * o
+  }
+  out
+}
+
+# Beta(alpha, beta) prior on estimated asymptotes c (prior = c(alpha, beta),
+# or NULL: none, plain maximum likelihood). In terms of g = logit(c): log
+# density (no Jacobian; the estimate is the posterior mode of c), its gradient
+# in g and its negative second derivative in g, per item.
+.guess_prior_terms <- function(c, prior) {
+  if (is.null(prior)) return(list(lp = 0 * c, grad = 0 * c, nhess = 0 * c))
+  a1 <- prior[1] - 1; b1 <- prior[2] - 1
+  list(lp = (if (a1 != 0) a1 * log(c) else 0) + (if (b1 != 0) b1 * log1p(-c) else 0),
+       grad = a1 * (1 - c) - b1 * c,
+       nhess = (a1 + b1) * c * (1 - c))
+}
+
+# Start value of estimated asymptotes: the prior mode, or 0.2 without a prior
+# (or with a flat one).
+.guess_start <- function(prior) {
+  if (is.null(prior) || sum(prior) <= 2) return(0.2)
+  (prior[1] - 1) / (sum(prior) - 2)
+}
+
+# M-step for estimated asymptotes: Fisher-scoring steps in g = logit(c) per
+# item, items and nodes fixed, with step halving on each item's expected
+# complete-data log-likelihood plus its log prior.
+.mstep_guess <- function(a, b, g, x, dat, q, Theta, guess, gest, prior, n_newton = 2, w = NULL) {
+  if (!is.null(w)) q <- w * q
+  N <- nrow(dat); je <- which(gest)
+  obs <- !is.na(dat); y0 <- ifelse(obs, dat, 0)
+  lin0 <- rep(1, N) %*% t(b) + x %*% t(g)
+  objective <- function(gs) .q_items(a, b, g, x, dat, Theta, q, gs)[je] + .guess_prior_terms(gs[je], prior)$lp
+  Oold <- objective(guess)
+  for (it in seq_len(n_newton)) {
+    G <- numeric(length(je)); H <- numeric(length(je))
+    for (l in seq_len(ncol(Theta))) {
+      gt <- .resp_guess_terms(outer(Theta[, l], a) + lin0, y0, obs, guess, gest, hessian = TRUE)
+      G <- G + colSums(q[, l] * gt$Rg); H <- H + colSums(q[, l] * gt$Fgg)
+    }
+    pr <- .guess_prior_terms(guess[je], prior)
+    step <- (G + pr$grad) / (H + pr$nhess)
+    step[!is.finite(step)] <- 0
+    step <- pmax(pmin(step, 2), -2)
+    gl <- stats::qlogis(guess[je]); frac <- rep(1, length(je))
+    for (h in 0:10) {
+      gs <- guess; gs[je] <- stats::plogis(gl + frac * step)
+      Onew <- objective(gs)
+      bad <- !is.finite(Onew) | Onew < Oold - 1e-10
+      if (!any(bad) || h == 10) break
+      frac[bad] <- frac[bad] / 2
+    }
+    frac[bad] <- 0
+    guess[je] <- stats::plogis(gl + frac * step)
+    Oold <- objective(guess)
+  }
+  guess
+}
+
 # Log-likelihood contributions (N x J, times obs) at linear predictors e.
 .resp_loglik <- function(e, y0, obs, guess = NULL) {
   ll <- (y0 * stats::plogis(e, log.p = TRUE) + (1 - y0) * stats::plogis(-e, log.p = TRUE)) * obs
@@ -219,30 +304,39 @@
 # below tol, or (with stall_ratio) once EM enters its slow linear crawl: after
 # min_iter iterations, the change shrank by less than stall_ratio. EM is only a
 # warm start for Newton.
+# Estimated asymptotes (gest, with Beta prior `prior`) are held at their start
+# values for the first `hold_guess` iterations, then updated by .mstep_guess()
+# after the item M-step; their change counts on the logit scale.
 .em_aq <- function(a, b, g, x, dat, beta, eta, n_nodes = 21, tol = 0.005,
                    max_iter = 500, stall_ratio = NULL, min_iter = 3, verbose = FALSE, w = NULL, onepl = NULL,
-                   guess = NULL) {
+                   guess = NULL, gest = NULL, prior = NULL, hold_guess = 2) {
   t0 <- proc.time()[3]
   J <- ncol(dat); K <- ncol(x)
   g <- if (is.null(dim(g))) matrix(g, J, K) else g
   g[1, ] <- 0
+  est_g <- !is.null(gest) && any(gest)
+  gl <- function() if (est_g) stats::qlogis(guess[gest]) else NULL
   mode <- NULL; prev_change <- Inf; stop_reason <- "max_iter"
   for (it in seq_len(max_iter)) {
-    old <- c(a, b, g, beta, eta)
+    old <- c(a, b, g, beta, eta, gl())
     es  <- .estep_aq(a, b, g, x, dat, beta, eta, n_nodes, start = mode, w = w, guess = guess)
     mode <- es$mode
     ip  <- .mstep_items(a, b, g, x, dat, es$q, es$Theta, w = w, onepl = onepl, guess = guess)
     st  <- .mstep_struct(x, es$Theta, es$q, beta, eta, w = w)
     a <- ip$a; b <- ip$b; g <- ip$g; beta <- st$beta; eta <- st$eta
-    change <- max(abs(c(a, b, g, beta, eta) - old))
+    if (est_g && it > hold_guess)
+      guess <- .mstep_guess(a, b, g, x, dat, es$q, es$Theta, guess, gest, prior, w = w)
+    change <- max(abs(c(a, b, g, beta, eta, gl()) - old))
+    if (est_g && it <= hold_guess) change <- max(change, tol)       # not converged while held
     if (verbose) message(sprintf("  EM %3d: loglik %.4f  max change %.2e  (%.1f s)",
                                  it, es$loglik, change, proc.time()[3] - t0))
     if (change < tol) { stop_reason <- "tol"; break }
-    if (!is.null(stall_ratio) && it >= min_iter && change > stall_ratio * prev_change) {
+    if (!is.null(stall_ratio) && it >= min_iter + (if (est_g) hold_guess else 0) &&
+        change > stall_ratio * prev_change) {
       stop_reason <- "stalled"; break
     }
     prev_change <- change
   }
-  list(beta = beta, eta = eta, alpha.vec = a, beta.vec = b, gamma.mat = g,
+  list(beta = beta, eta = eta, alpha.vec = a, beta.vec = b, gamma.mat = g, guess = guess,
        iterations = it, stop_reason = stop_reason, mode = mode)
 }

@@ -61,14 +61,16 @@ the order of the columns of \code{responses} or named by item, in which case
 all \code{"1PL"} items share one slope and the \code{"2PL"} items have their own.
 With only 1PL items, the difficulty and slope-intercept forms (see
 \code{\link[=mnlfa_control]{mnlfa_control()}}) differ only by the common slope. \code{"3PL"}
-(experimental): a 2PL item with a lower asymptote (guessing) given in
-\code{guessing}; see Details.}
+(experimental): a 2PL item with a lower asymptote (guessing), fixed or
+estimated (see \code{guessing} and Details).}
 
-\item{guessing}{Lower asymptotes of the 3PL items (experimental): one
-number for all 3PL items, or one value per item (in the order of the
-columns of \code{responses}, or named by item; \code{NA} for items that are not
-3PL). The asymptotes are fixed at these values, e.g. 1 / (number of
-response options); estimating them is not available yet.}
+\item{guessing}{Lower asymptotes of the 3PL items (experimental): \code{NULL}
+(default; every 3PL item's asymptote is estimated), one number for all
+3PL items (fixed at that value, e.g. 1 / (number of response options)), or
+one value per item (in the order of the columns of \code{responses}, or named
+by item): a number fixes the asymptote, \code{NA} means it is estimated (and
+is required for items that are not 3PL). Estimated asymptotes have the
+prior set by \code{guessing_prior} in \code{\link[=mnlfa_control]{mnlfa_control()}}.}
 
 \item{cluster}{Optional cluster identifier (vector with one value per
 person, or the name of a column of \code{person_data}). Adds a cluster-robust
@@ -148,12 +150,21 @@ samples.
 
 \strong{3PL items (experimental).} A 3PL item's probability of a correct
 response is \eqn{c_j + (1 - c_j)} times the 2PL probability, with the
-lower asymptote \eqn{c_j} fixed at its value in \code{guessing}. DIF and
-item-covariate effects remain shifts in difficulty (or intercepts), and
-the asymptotes have no DIF. The identification of DIF is unchanged: the
-asymptotes are not affected by shifts of the latent mean. If guessing
-differs between groups of persons, that difference appears as difficulty
-DIF, mostly for hard items.
+lower asymptote \eqn{c_j}, fixed at its value in \code{guessing} or estimated.
+DIF and item-covariate effects remain shifts in difficulty (or
+intercepts), and the asymptotes have no DIF. The identification of DIF is
+unchanged: the asymptotes are not affected by shifts of the latent mean.
+If guessing differs between groups of persons, that difference appears as
+difficulty DIF, mostly for hard items.
+
+Estimated asymptotes are notoriously unstable by maximum likelihood, so by
+default they have a Beta(5, 17) prior (mode 0.2; see \code{guessing_prior} in
+\code{\link[=mnlfa_control]{mnlfa_control()}}): Stage 1 then maximizes the log-likelihood plus the log
+prior, and its covariance (model-based, cluster-robust or replicate)
+includes the prior's curvature. The prior's influence vanishes as the
+sample grows. Estimating asymptotes needs many responses from persons of
+low ability; without a prior, an estimate can approach 0, and a warning
+says so. Use \code{\link[=confint]{confint()}} with \code{"guessing"} for their intervals.
 }
 \examples{
 # Small example (a real analysis would use more persons, items and draws);

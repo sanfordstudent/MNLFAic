@@ -25,6 +25,11 @@
 #'   the rows (or columns).
 #' @param residual_dif J x K matrix of item-specific DIF (default 0), in the
 #'   same units.
+#' @param guessing Optional lower asymptotes (guessing) for 3PL items: one
+#'   number for all items, or one value per item, with `NA` (or 0) for items
+#'   without one. A 3PL item's probability of a correct response is
+#'   \eqn{c_j + (1 - c_j)} times the 2PL probability. Default: none (all
+#'   2PL). Fit such data with `itemtype = "3PL"` in [mnlfa_ic()].
 #' @param form `"difficulty"` (default) or `"slope-intercept"`.
 #' @param cluster,icc Optional clustering of persons: with `icc > 0`, a share
 #'   `icc` of the latent residual variance is shared within clusters, keeping
@@ -38,8 +43,8 @@
 #' @return A list with `responses` (N x J matrix), `theta` (the persons'
 #'   latent trait values), `person_data`, `item_data`, the coded person matrix
 #'   `x` and item matrix `W`, and `truth`: the generating values, named as the
-#'   arguments (`slopes`, `intercepts`, `impact`, `variance_impact`, `effects`,
-#'   `residual_dif`, `form`).
+#'   arguments (`slopes`, `intercepts`, `guessing` (when given), `impact`,
+#'   `variance_impact`, `effects`, `residual_dif`, `form`).
 #' @examples
 #' # 300 students (English-learner status, centered grade), 9 items (reading
 #' # load, content area); reading-heavy items are harder for English learners,
@@ -58,7 +63,7 @@
 #' sim$truth$effects
 #' @export
 simulate_mnlfa_ic <- function(person_data, person, item_data = NULL, item = NULL, slopes, intercepts,
-                              impact, variance_impact = NULL, effects = NULL, residual_dif = NULL,
+                              impact, variance_impact = NULL, effects = NULL, residual_dif = NULL, guessing = NULL,
                               form = c("difficulty", "slope-intercept"), cluster = NULL, icc = 0,
                               item_omit = NULL, item_standardize = TRUE, seed = NULL) {
   form <- match.arg(form)
@@ -97,16 +102,24 @@ simulate_mnlfa_ic <- function(person_data, person, item_data = NULL, item = NULL
   if (is.null(residual_dif)) residual_dif <- matrix(0, J, K)
   residual_dif <- as.matrix(residual_dif)
   if (!all(dim(residual_dif) == c(J, K))) stop("`residual_dif` must be a ", J, " x ", K, " matrix.", call. = FALSE)
+  if (!is.null(guessing)) {
+    if (!is.numeric(guessing) && !all(is.na(guessing))) stop("`guessing` must be numeric.", call. = FALSE)
+    if (length(guessing) == 1) guessing <- rep(guessing, J)
+    if (length(guessing) != J) stop("`guessing` must have length 1 or ", J, ".", call. = FALSE)
+    guessing <- as.numeric(guessing)
+    if (any(guessing < 0 | guessing >= 1, na.rm = TRUE)) stop("`guessing` values must be in [0, 1).", call. = FALSE)
+  }
   cl <- .prepare_cluster(cluster, person_data)
   sim <- .simulate_itemcov_data(x, slopes, intercepts, W, if (M > 0) effects else NULL, residual_dif,
                                 impact, variance_impact, metric = .form_metric(form), seed = seed,
-                                cluster = cl, icc = icc)
+                                cluster = cl, icc = icc, guess = guessing)
   colnames(sim$dat) <- item_names
-  truth <- list(slopes = stats::setNames(slopes, item_names), intercepts = stats::setNames(intercepts, item_names),
+  truth <- c(list(slopes = stats::setNames(slopes, item_names), intercepts = stats::setNames(intercepts, item_names)),
+                if (!is.null(guessing)) list(guessing = stats::setNames(guessing, item_names)), list(
                 impact = stats::setNames(impact, colnames(x)),
                 variance_impact = stats::setNames(variance_impact, colnames(x)),
                 effects = if (M > 0) `dimnames<-`(effects, list(colnames(W), colnames(x))) else NULL,
-                residual_dif = `dimnames<-`(residual_dif, list(item_names, colnames(x))), form = form)
+                residual_dif = `dimnames<-`(residual_dif, list(item_names, colnames(x))), form = form))
   list(responses = sim$dat, theta = sim$theta, person_data = person_data,
        item_data = if (is.null(item_data)) NULL else item_data, x = x, W = W, truth = truth)
 }

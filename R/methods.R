@@ -52,7 +52,8 @@
   if (!isTRUE(all.equal(level, object$control$level)))
     stop("With the wild bootstrap, intervals are available only at the inference level (",
          object$control$level, "); use infer(object, level = ", level, ").", call. = FALSE)
-  object$inference[[which]][, c("est", "se", "ci_low", "ci_high", "p")]
+  tab <- object$inference[[which]]
+  tab[, intersect(c("est", "se", "ci_low", "ci_high", "p"), names(tab))]
 }
 
 # Wald inference for Stage-1 parameters that Stage 2 leaves unchanged (variance
@@ -90,6 +91,51 @@
           .stage1_wald(object, object$stage1$alpha.vec, ix$a, level))
 }
 
+# Lower asymptotes of the 3PL items: fixed ones as given (no SE); estimated
+# ones with Wald intervals computed on the logit scale and mapped back (SE by
+# the delta method), or with the wild bootstrap from its draws.
+.guess_table <- function(object, level = object$control$level) {
+  f <- object$stage1; d <- object$data
+  it <- object$coding$itemtype
+  if (is.null(it) || !any(it == "3PL")) stop("The fit has no 3PL items.", call. = FALSE)
+  j3 <- which(it == "3PL")
+  gest <- if (is.null(f$guess_est)) rep(FALSE, d$J) else f$guess_est
+  out <- data.frame(item = d$items[j3], estimated = gest[j3], est = unname(f$guess[j3]),
+                    se = NA_real_, ci_low = NA_real_, ci_high = NA_real_)
+  if (any(gest)) {
+    je <- which(gest); rows <- match(je, j3)
+    if (.is_wild(object)) {
+      w <- .wild_table(object, "guessing", level)
+      out[rows, c("se", "ci_low", "ci_high")] <- w[, c("se", "ci_low", "ci_high")]
+    } else {
+      cp <- 2 * d$K + 2 * d$J + (d$J - 1) * d$K + seq_along(je)
+      gl <- .stage1_wald(object, stats::qlogis(f$guess[je]), cp, level)
+      cj <- unname(f$guess[je])
+      out$se[rows] <- gl$se * cj * (1 - cj)
+      out$ci_low[rows] <- stats::plogis(gl$ci_low); out$ci_high[rows] <- stats::plogis(gl$ci_high)
+    }
+  }
+  out
+}
+
+# Item types of a fit for print() and summary(), e.g. "item types: 20 2PL, 30
+# 3PL (estimated guessing, Beta(5, 17) prior; experimental)"; NULL when every
+# item is 2PL.
+.itemtype_label <- function(object) {
+  it <- object$coding$itemtype; f <- object$stage1
+  if (is.null(it) || all(it == "2PL")) return(NULL)
+  n_est <- sum(f$guess_est); n3 <- sum(it == "3PL")
+  pr <- if (n_est == 0) "" else if (is.null(f$guess_prior)) ", no prior" else
+    sprintf(", Beta(%s, %s) prior", format(f$guess_prior[1]), format(f$guess_prior[2]))
+  g3 <- if (n_est == 0) "fixed guessing" else if (n_est == n3) paste0("estimated guessing", pr) else
+    sprintf("guessing %d estimated%s, %d fixed", n_est, pr, n3 - n_est)
+  lab <- c(`1PL` = "1PL (one common slope)", `2PL` = "2PL", `3PL` = paste0("3PL (", g3, "; experimental)"))
+  n_t <- table(factor(it, levels = names(lab)))
+  n_t <- n_t[n_t > 0]
+  if (length(n_t) == 1) paste0("item type: ", lab[names(n_t)]) else
+    paste0("item types: ", paste(n_t, lab[names(n_t)], collapse = ", "))
+}
+
 #' @export
 print.mnlfa_ic <- function(x, digits = 3, ...) {
   d <- x$data; f <- x$stage1
@@ -97,14 +143,8 @@ print.mnlfa_ic <- function(x, digits = 3, ...) {
   cat(sprintf("  %d persons, %d items; person covariates: %s\n", d$N, d$J, paste(d$covariates, collapse = ", ")))
   des <- x$coding$design
   cat("  item covariates:", if (is.null(des)) "none" else paste(names(des$coding), collapse = ", "), "\n")
-  it <- x$coding$itemtype
-  if (!is.null(it) && any(it != "2PL")) {
-    lab <- c(`1PL` = "1PL (one common slope)", `2PL` = "2PL", `3PL` = "3PL (fixed guessing; experimental)")
-    n_t <- table(factor(it, levels = names(lab)))
-    n_t <- n_t[n_t > 0]
-    cat(if (length(n_t) == 1) paste0("  item type: ", lab[names(n_t)], "\n") else
-          paste0("  item types: ", paste(n_t, lab[names(n_t)], collapse = ", "), "\n"))
-  }
+  lab <- .itemtype_label(x)
+  if (!is.null(lab)) cat("  ", lab, "\n", sep = "")
   if (!is.null(d$weights))
     cat("  sampling weights", if (is.null(d$weight_by)) "" else
           sprintf("(%s scaling within %d groups)", x$control$weight_scale, length(unique(d$weight_by))), "\n")
@@ -141,7 +181,8 @@ print.mnlfa_ic <- function(x, digits = 3, ...) {
 #'   `variance`, `effects` (item-covariate effects, including implied
 #'   categories), `joint` (joint tests per categorical item covariate),
 #'   `category_impact` (impact for an item of each category with no residual
-#'   DIF) and `flagged` (residual DIF flagged by Benjamini-Hochberg).
+#'   DIF) and `flagged` (residual DIF flagged by Benjamini-Hochberg), and
+#'   with 3PL items `guessing` (their lower asymptotes, as in [confint()]).
 #' @example man-roxygen/example-fit.R
 #' @examples
 #' s <- summary(fit)
@@ -163,7 +204,8 @@ summary.mnlfa_ic <- function(object, ...) {
                  cluster_label = .cluster_label(object),
                  impact = sel(inf$impact, cols), variance = .variance_table(object),
                  effects = sel(effects, cols), joint = inf$joint, category_impact = sel(inf$impact_by_category, cols),
-                 flagged = flagged),
+                 flagged = flagged, itemtype_label = .itemtype_label(object),
+                 guessing = if (any(object$coding$itemtype == "3PL")) .guess_table(object) else NULL),
             class = "summary.mnlfa_ic")
 }
 
@@ -174,6 +216,7 @@ print.summary.mnlfa_ic <- function(x, digits = 3, ...) {
   cat(sprintf("%d persons, %d items, %d person covariate(s); form: %s; %g%% intervals%s\n", x$data$N, x$data$J,
               x$data$K, x$form, 100 * x$level,
               if (!identical(x$vcov_type, "model")) paste0("; ", x$cluster_label) else ""))
+  if (!is.null(x$itemtype_label)) cat(toupper(substr(x$itemtype_label, 1, 1)), substring(x$itemtype_label, 2), "\n", sep = "")
   if (!x$convergence$converged) cat("WARNING: Stage 1 did not converge (", x$convergence$stop_reason, ").\n", sep = "")
   cat("\nImpact on the latent mean (latent SD per unit of the covariate):\n"); print(rnd(x$impact), row.names = FALSE)
   cat(sprintf("\nImpact on the latent log-variance (%s):\n", if (identical(x$cluster_method, "wild")) "bootstrap" else "Wald"))
@@ -185,6 +228,21 @@ print.summary.mnlfa_ic <- function(x, digits = 3, ...) {
   if (!is.null(x$category_impact)) {
     cat("\nImpact for an item of each category with no residual DIF (latent SD):\n")
     print(rnd(x$category_impact), row.names = FALSE)
+  }
+  if (!is.null(x$guessing)) {
+    g <- x$guessing
+    if (any(g$estimated)) {
+      cat(sprintf("\nEstimated lower asymptotes (guessing) of 3PL items (%s; intervals from logit(c)):\n",
+                  if (identical(x$cluster_method, "wild")) "bootstrap" else "Wald"))
+      print(rnd(g[g$estimated, c("item", "est", "se", "ci_low", "ci_high")]), row.names = FALSE)
+    }
+    if (any(!g$estimated)) {
+      fx <- g[!g$estimated, ]
+      vals <- unique(fx$est)
+      cat(sprintf("\nFixed lower asymptotes: %d item(s), %s\n", nrow(fx),
+                  if (length(vals) == 1) paste("all", format(vals)) else
+                    paste0("from ", format(min(vals)), " to ", format(max(vals)))))
+    }
   }
   cat(sprintf("\nResidual DIF flagged (Benjamini-Hochberg, FDR %g%%; %s):\n", 100 * x$fdr, x$units))
   if (nrow(x$flagged) == 0) cat("  none\n") else
@@ -202,8 +260,8 @@ print.summary.mnlfa_ic <- function(x, digits = 3, ...) {
 #'   (item-covariate effects on DIF, with implied categories), `"residual"` or
 #'   `"total"` (residual and total DIF, items in rows and person covariates in
 #'   columns), `"slopes"` or `"intercepts"` (baseline item parameters, for the
-#'   reference person with all covariates at 0), or `"guessing"` (the fixed
-#'   lower asymptotes of 3PL items; `NA` for other items).
+#'   reference person with all covariates at 0), or `"guessing"` (the lower
+#'   asymptotes of 3PL items, fixed or estimated; `NA` for other items).
 #' @param ... Unused.
 #' @return A named vector, or a matrix for `"residual"` and `"total"`.
 #' @example man-roxygen/example-fit.R
@@ -243,14 +301,17 @@ coef.mnlfa_ic <- function(object, type = c("mean", "variance", "effects", "resid
 #'   `"variance"` (impact on the latent log-variance), `"effects"`
 #'   (item-covariate effects on DIF, with implied categories), `"residual"` or
 #'   `"total"` (residual and total DIF, one row per item and person
-#'   covariate), or `"slopes"` (baseline item slopes, one row per item).
+#'   covariate), `"slopes"` (baseline item slopes, one row per item), or
+#'   `"guessing"` (lower asymptotes of 3PL items, one row per 3PL item;
+#'   experimental).
 #' @param level Confidence level. The bootstrap intervals are computed when the
 #'   model is fitted, at the level set by `mnlfa_control(level = )` (default
 #'   0.95), so `level` must equal that value. For intervals at a different
 #'   level, rerun the bootstrap with `infer(object, level = )`, which reuses the
-#'   Stage-1 fit. The Wald intervals for `"variance"` and `"slopes"` can be
+#'   Stage-1 fit. The Wald intervals for `"variance"`, `"slopes"` and
+#'   `"guessing"` can be
 #'   computed at any level. As a result, `level` can only be changed here for
-#'   `"variance"` and `"slopes"`, and not with the wild cluster bootstrap.
+#'   these, and not with the wild cluster bootstrap.
 #' @param ... Unused.
 #' @details The variance impact and the slopes are not changed by the
 #'   identifying (Stage-2) step, so their intervals are Wald intervals from the
@@ -261,10 +322,16 @@ coef.mnlfa_ic <- function(object, type = c("mean", "variance", "effects", "resid
 #'   The exception is the wild cluster bootstrap
 #'   (`mnlfa_control(cluster_method = "wild")`, experimental): then their
 #'   intervals also come from the bootstrap draws, so they need the inference
-#'   and are available only at its level.
+#'   and are available only at its level. Estimated lower asymptotes are
+#'   treated the same way; their intervals are computed for logit(c) and
+#'   mapped back, so they stay within (0, 1), and the standard error is by the
+#'   delta method. With a prior (`mnlfa_control(guessing_prior = )`), the
+#'   covariance includes the prior's curvature.
 #' @return A data frame with the covariate (and the term or item, where
 #'   relevant), the estimate `est`, and the confidence limits `ci_low` and
-#'   `ci_high`. For `"slopes"`, also the standard error `se`.
+#'   `ci_high`. For `"slopes"`, also the standard error `se`. For
+#'   `"guessing"`, the item, `estimated` (`FALSE` for fixed values, which have
+#'   no standard error or interval), `est`, `se`, `ci_low` and `ci_high`.
 #' @example man-roxygen/example-fit.R
 #' @examples
 #' confint(fit)                            # impact on the latent mean
@@ -272,11 +339,13 @@ coef.mnlfa_ic <- function(object, type = c("mean", "variance", "effects", "resid
 #' confint(fit, "variance", level = 0.9)   # Wald intervals, any level
 #' confint(fit, "slopes")                  # item slopes, with standard errors
 #' @export
-confint.mnlfa_ic <- function(object, parm = c("mean", "variance", "effects", "residual", "total", "slopes"),
+confint.mnlfa_ic <- function(object, parm = c("mean", "variance", "effects", "residual", "total", "slopes",
+                                              "guessing"),
                              level = object$control$level, ...) {
   parm <- match.arg(parm)
   if (parm == "variance") return(.variance_table(object, level)[, c("covariate", "est", "ci_low", "ci_high")])
   if (parm == "slopes") return(.slope_table(object, level)[, c("item", "est", "se", "ci_low", "ci_high")])
+  if (parm == "guessing") return(.guess_table(object, level))
   .need_inference(object)
   if (!isTRUE(all.equal(level, object$control$level)))
     stop("The inference was run at level ", object$control$level, "; use infer(object, level = ", level, ").", call. = FALSE)
@@ -298,7 +367,8 @@ vcov.mnlfa_ic <- function(object, ...) {
   others <- setdiff(seq_len(d$J), f$anchor)
   nm <- c(paste0("impact:", d$covariates), paste0("logvar:", d$covariates), paste0("slope:", d$items),
           paste0("intercept:", d$items),
-          as.vector(t(outer(d$items[others], d$covariates, function(i, c) paste0("dif:", i, ":", c)))))
+          as.vector(t(outer(d$items[others], d$covariates, function(i, c) paste0("dif:", i, ":", c)))),
+          if (!is.null(f$guess_est)) paste0("logit_guessing:", d$items[f$guess_est]))
   dimnames(V) <- list(nm, nm)
   V
 }

@@ -15,6 +15,7 @@ simulate_mnlfa_ic(
   variance_impact = NULL,
   effects = NULL,
   residual_dif = NULL,
+  guessing = NULL,
   form = c("difficulty", "slope-intercept"),
   cluster = NULL,
   icc = 0,
@@ -55,6 +56,12 @@ the rows (or columns).}
 \item{residual_dif}{J x K matrix of item-specific DIF (default 0), in the
 same units.}
 
+\item{guessing}{Optional lower asymptotes (guessing) for 3PL items: one
+number for all items, or one value per item, with \code{NA} (or 0) for items
+without one. A 3PL item's probability of a correct response is
+\eqn{c_j + (1 - c_j)} times the 2PL probability. Default: none (all
+2PL). Fit such data with \code{itemtype = "3PL"} in \code{\link[=mnlfa_ic]{mnlfa_ic()}}.}
+
 \item{form}{\code{"difficulty"} (default) or \code{"slope-intercept"}.}
 
 \item{cluster, icc}{Optional clustering of persons: with \code{icc > 0}, a share
@@ -73,8 +80,8 @@ unchanged.}
 A list with \code{responses} (N x J matrix), \code{theta} (the persons'
 latent trait values), \code{person_data}, \code{item_data}, the coded person matrix
 \code{x} and item matrix \code{W}, and \code{truth}: the generating values, named as the
-arguments (\code{slopes}, \code{intercepts}, \code{impact}, \code{variance_impact}, \code{effects},
-\code{residual_dif}, \code{form}).
+arguments (\code{slopes}, \code{intercepts}, \code{guessing} (when given), \code{impact},
+\code{variance_impact}, \code{effects}, \code{residual_dif}, \code{form}).
 }
 \description{
 Generates 0/1 responses from the model used by \code{\link[=mnlfa_ic]{mnlfa_ic()}}, with person

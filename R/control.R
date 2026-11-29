@@ -79,6 +79,14 @@
 #'   IEA's student senate and house weights. The overall total is always the
 #'   number of persons. Without `weight_by` the two are identical. Cannot be
 #'   changed with [infer()].
+#' @param guessing_prior Prior for estimated lower asymptotes of 3PL items
+#'   (`guessing` `NA` in [mnlfa_ic()]; experimental): `c(alpha, beta)` of a
+#'   Beta prior, both at least 1 (default `c(5, 17)`, with mode 0.2), or `NULL`
+#'   for none (plain maximum likelihood, the same as `c(1, 1)`). With a prior,
+#'   Stage 1 maximizes the log-likelihood plus the log prior (the posterior
+#'   mode), and the covariance includes the prior's curvature. Without one,
+#'   estimates can approach 0, where the standard errors are unreliable (a
+#'   warning says so). Cannot be changed with [infer()].
 #' @param seed Optional seed for the bootstrap draws. The caller's random-number
 #'   stream is left unchanged. A seed reproduces results exactly on the same
 #'   machine; across platforms the multivariate normal draws can differ at the
@@ -115,7 +123,7 @@ mnlfa_control <- function(form = c("difficulty", "slope-intercept"), item_omit =
                           ci_effects = c("symmetric", "equal"), ci_dif = c("symmetric", "equal"),
                           vcov = c("auto", "model"), cluster_t = TRUE, cluster_method = c("sandwich", "wild"),
                           replicate_method = c("JK2", "JK2-half", "BRR"), fay = 0.5,
-                          weight_scale = c("senate", "house"),
+                          weight_scale = c("senate", "house"), guessing_prior = c(5, 17),
                           seed = NULL, verbose = FALSE) {
   weight_scale <- match.arg(weight_scale)
   form <- match.arg(form); center <- match.arg(center)
@@ -150,6 +158,9 @@ mnlfa_control <- function(form = c("difficulty", "slope-intercept"), item_omit =
   if (!is.logical(item_standardize) || length(item_standardize) != 1) stop("`item_standardize` must be TRUE or FALSE.", call. = FALSE)
   if (!is.logical(cluster_t) || length(cluster_t) != 1) stop("`cluster_t` must be TRUE or FALSE.", call. = FALSE)
   if (!is.logical(verbose) || length(verbose) != 1) stop("`verbose` must be TRUE or FALSE.", call. = FALSE)
+  if (!is.null(guessing_prior) && (!is.numeric(guessing_prior) || length(guessing_prior) != 2 ||
+                                 anyNA(guessing_prior) || any(guessing_prior < 1)))
+    stop("`guessing_prior` must be NULL or two numbers >= 1 (Beta prior alpha and beta).", call. = FALSE)
   if (!is.null(seed) && (!is.numeric(seed) || length(seed) != 1)) stop("`seed` must be NULL or a number.", call. = FALSE)
   structure(list(form = form, item_omit = item_omit, item_standardize = item_standardize, anchor = anchor,
                  n_nodes = n_nodes, em_tol = em_tol, em_stall = em_stall, newton_tol = newton_tol,
@@ -157,7 +168,7 @@ mnlfa_control <- function(form = c("difficulty", "slope-intercept"), item_omit =
                  M = M, n_pilot = n_pilot, center = center, threshold = threshold, level = level, fdr = fdr,
                  ci_effects = ci_effects, ci_dif = ci_dif, vcov = vcov, cluster_t = cluster_t,
                  cluster_method = cluster_method, replicate_method = replicate_method, fay = fay,
-                 weight_scale = weight_scale, seed = seed,
+                 weight_scale = weight_scale, guessing_prior = guessing_prior, seed = seed,
                  verbose = verbose),
             class = "mnlfa_control")
 }

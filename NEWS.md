@@ -8,12 +8,19 @@
   cluster-robust and replicate covariances and the wild bootstrap all work
   with it.
 * Experimental: 3PL items, `itemtype = "3PL"`, with lower asymptotes
-  (guessing) fixed at the values given in the new `guessing` argument of
-  `mnlfa_ic()` and `mnlfa_fit()`. DIF stays on difficulty or intercepts, and
-  its identification is unchanged. The score and Louis information use the
-  3PL's non-canonical link; every covariance option works with it.
-  `coef(fit, "guessing")` returns the asymptotes, and `simulate()` uses them.
-  Estimating the asymptotes is not available yet.
+  (guessing) that are estimated or fixed at values given in the new
+  `guessing` argument of `mnlfa_ic()` and `mnlfa_fit()` (`NA`, or no
+  `guessing`, means estimated). Estimated asymptotes have a Beta(5, 17) prior
+  by default, set by `mnlfa_control(guessing_prior = )`; `NULL` gives plain
+  maximum likelihood, with a warning when an estimate comes within 0.01 of 0
+  or 1. DIF stays on difficulty or intercepts, and its identification is
+  unchanged. The score and Louis information use the 3PL's non-canonical
+  link; every covariance option works with it, with the prior's curvature
+  included. `coef(fit, "guessing")` returns the asymptotes,
+  `confint(fit, "guessing")` gives Wald intervals for the estimated ones
+  (computed for logit(c); from the draws with the wild bootstrap), and
+  `summary()` lists them. `simulate()` uses them, and `simulate_mnlfa_ic()`
+  has a new `guessing` argument for simulating 3PL items.
 
 * Experimental: sampling weights and replicate-weight variance, for
   international assessments such as TIMSS, PIRLS and PISA. New arguments of

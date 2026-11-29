@@ -298,19 +298,28 @@
     }
   }
 
-  # Wild bootstrap: the variance impact and slopes (not changed by Stage 2)
-  # also from the draws, so a fit uses one method throughout.
-  variance <- slopes <- NULL
+  # Wild bootstrap: the variance impact, the slopes and the estimated
+  # asymptotes (not changed by Stage 2) also from the draws, so a fit uses one
+  # method throughout.
+  variance <- slopes <- guessing <- NULL
   if (wild) {
     ix <- .stage1_index(J, K)
     variance <- cbind(data.frame(covariate = cov_names),
                       .summarise_draws(unname(fit$eta), noise[, ix$eta, drop = FALSE], sig, "paper", ci_shape_effects))
     slopes <- cbind(data.frame(item = seq_len(J)),
                     .summarise_draws(unname(fit$alpha.vec), noise[, ix$a, drop = FALSE], sig, "paper", ci_shape_effects))
+    if (!is.null(fit$guess_est) && any(fit$guess_est)) {   # estimated asymptotes: on the logit scale
+      je <- which(fit$guess_est)
+      cp <- 2 * K + 2 * J + (J - 1) * K + seq_along(je)
+      cj <- unname(fit$guess[je])
+      gs <- .summarise_draws(stats::qlogis(cj), noise[, cp, drop = FALSE], sig, "paper", ci_shape_effects)
+      guessing <- data.frame(item = je, est = cj, se = gs$se * cj * (1 - cj),
+                             ci_low = stats::plogis(gs$ci_low), ci_high = stats::plogis(gs$ci_high))
+    }
   }
 
   out <- list(
-    residual = residual, total = total, gamma = gamma, variance = variance, slopes = slopes,
+    residual = residual, total = total, gamma = gamma, variance = variance, slopes = slopes, guessing = guessing,
     category_effects = category_effects, joint = joint, impact = impact,
     impact_by_category = impact_by_category, point = est,
     # cells the threshold centering kept off the fitted plane (J x K logical;

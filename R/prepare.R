@@ -153,9 +153,11 @@
 # Item types: "2PL", "1PL" or "3PL" for all items, or one per item (in column
 # order, or named by item), and the lower asymptotes of the 3PL items
 # (`guessing`: one number for all 3PL items, or one value per item, in column
-# order or named by item; NA for items that are not 3PL). Returns
-# list(types, onepl = logical (TRUE = 1PL) or NULL if none, guess = J-vector
-# (NA for non-3PL items) or NULL if none).
+# order or named by item; NA for items that are not 3PL, and for 3PL items
+# whose asymptote is estimated). Returns list(types, onepl = logical (TRUE =
+# 1PL) or NULL if none, guess = J-vector of fixed asymptotes (NA for other
+# items) or NULL without 3PL items, gest = logical (TRUE = estimated) or NULL).
+# With 3PL items and guessing = NULL, every asymptote is estimated.
 .prepare_itemtype <- function(itemtype, items, guessing = NULL) {
   J <- length(items)
   if (is.null(itemtype)) itemtype <- "2PL"
@@ -183,10 +185,12 @@
     if (any(guessing < 0 | guessing >= 1, na.rm = TRUE)) stop("`guessing` values must be in [0, 1).", call. = FALSE)
     guess <- as.numeric(guessing)
   }
-  if (any(is3) && (is.null(guess) || anyNA(guess[is3])))
-    stop("3PL items need a fixed lower asymptote in `guessing` (estimating it is not available yet).", call. = FALSE)
   onepl <- itemtype == "1PL"
-  list(types = itemtype, onepl = if (any(onepl)) onepl else NULL, guess = guess)
+  if (is.null(guess)) guess <- rep(NA_real_, J)
+  gest <- is3 & is.na(guess)                  # 3PL items without a value: estimated
+  if (!any(is3)) guess <- NULL
+  list(types = itemtype, onepl = if (any(onepl)) onepl else NULL, guess = guess,
+       gest = if (any(gest)) gest else NULL)
 }
 
 .prepare_cluster <- function(cluster, person_data) {
