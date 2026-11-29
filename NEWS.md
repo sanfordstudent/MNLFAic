@@ -7,6 +7,13 @@
   its score and information follow from the 2PL ones; standard errors, the
   cluster-robust and replicate covariances and the wild bootstrap all work
   with it.
+* Experimental: 3PL items, `itemtype = "3PL"`, with lower asymptotes
+  (guessing) fixed at the values given in the new `guessing` argument of
+  `mnlfa_ic()` and `mnlfa_fit()`. DIF stays on difficulty or intercepts, and
+  its identification is unchanged. The score and Louis information use the
+  3PL's non-canonical link; every covariance option works with it.
+  `coef(fit, "guessing")` returns the asymptotes, and `simulate()` uses them.
+  Estimating the asymptotes is not available yet.
 
 * Experimental: sampling weights and replicate-weight variance, for
   international assessments such as TIMSS, PIRLS and PISA. New arguments of

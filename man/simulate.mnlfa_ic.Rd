@@ -28,7 +28,8 @@ the estimates for cells flagged by Benjamini-Hochberg, 0 elsewhere),
 }
 \value{
 A list of \code{nsim} response matrices, with the simulated truth as
-attribute \code{"truth"}: a list with \code{slopes}, \code{intercepts}, \code{impact} (on the
+attribute \code{"truth"}: a list with \code{slopes}, \code{intercepts}, \code{guessing} (only
+for fits with 3PL items), \code{impact} (on the
 latent mean), \code{variance_impact} (on the latent log-variance), \code{effects}
 (item-covariate effects, or \code{NULL}), \code{residual_dif} and \code{form}, named as
 the arguments of \code{\link[=simulate_mnlfa_ic]{simulate_mnlfa_ic()}}.

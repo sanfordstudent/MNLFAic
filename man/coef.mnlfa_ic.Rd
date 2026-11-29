@@ -6,7 +6,8 @@
 \usage{
 \method{coef}{mnlfa_ic}(
   object,
-  type = c("mean", "variance", "effects", "residual", "total", "slopes", "intercepts"),
+  type = c("mean", "variance", "effects", "residual", "total", "slopes", "intercepts",
+    "guessing"),
   ...
 )
 }
@@ -18,7 +19,8 @@ mean), \code{"variance"} (impact on the latent log-variance), \code{"effects"}
 (item-covariate effects on DIF, with implied categories), \code{"residual"} or
 \code{"total"} (residual and total DIF, items in rows and person covariates in
 columns), \code{"slopes"} or \code{"intercepts"} (baseline item parameters, for the
-reference person with all covariates at 0).}
+reference person with all covariates at 0), or \code{"guessing"} (the fixed
+lower asymptotes of 3PL items; \code{NA} for other items).}
 
 \item{...}{Unused.}
 }

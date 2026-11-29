@@ -16,41 +16,90 @@
 # posterior expectations are summed over persons (M-steps, score, Louis
 # information); q itself stays the posterior. With w = 1 every result is
 # unchanged to the last bit.
+#
+# 3PL items (experimental) have a fixed lower asymptote c_j:
+#   P(y_ij = 1 | theta) = c_j + (1 - c_j) plogis(e_ij),  e_ij = a_j theta + b_j + x_i' g_j.
+# `guess` is NULL (no 3PL items) or a J-vector with c_j for 3PL items and NA
+# for the others. The link is not canonical, so (.resp_terms()) the
+# complete-data score in e is (y - P) s / P (s = plogis(e)) rather than
+# y - P, and the negative complete-data Hessian depends on y. Items without an
+# asymptote use the canonical logistic terms, computed exactly as before.
+
+# Response terms at linear predictors e (N x J): P, R (complete-data score in
+# e), and with hessian = TRUE, V (negative complete-data Hessian in e, used by
+# the Louis information) and F (Fisher's expected weight, positive; used by
+# the M-step and the posterior mode). All are multiplied by obs. For a 3PL item,
+# with s = plogis(e) and P = c + (1 - c) s:
+#   R = (y - P) s / P,
+#   F = (1 - c) s^2 (1 - s) / P,
+#   V = F - (y - P) c s (1 - s) / P^2.
+.resp_terms <- function(e, y0, obs, guess = NULL, hessian = FALSE) {
+  P <- stats::plogis(e)
+  out <- list(P = P, R = (y0 - P) * obs)
+  if (hessian) out$V <- out$F <- P * (1 - P) * obs
+  j3 <- if (is.null(guess)) integer(0) else which(!is.na(guess))
+  if (length(j3) == 0) return(out)
+  cg <- rep(guess[j3], each = nrow(e))
+  s  <- P[, j3, drop = FALSE]
+  P3 <- cg + (1 - cg) * s
+  r  <- y0[, j3, drop = FALSE] - P3
+  o3 <- obs[, j3, drop = FALSE]
+  out$P[, j3] <- P3
+  out$R[, j3] <- r * s / P3 * o3
+  if (hessian) {
+    Fw <- (1 - cg) * s^2 * (1 - s) / P3
+    out$F[, j3] <- Fw * o3
+    out$V[, j3] <- (Fw - r * cg * s * (1 - s) / P3^2) * o3
+  }
+  out
+}
+
+# Log-likelihood contributions (N x J, times obs) at linear predictors e.
+.resp_loglik <- function(e, y0, obs, guess = NULL) {
+  ll <- (y0 * stats::plogis(e, log.p = TRUE) + (1 - y0) * stats::plogis(-e, log.p = TRUE)) * obs
+  j3 <- if (is.null(guess)) integer(0) else which(!is.na(guess))
+  if (length(j3) == 0) return(ll)
+  cg <- rep(guess[j3], each = nrow(e)); e3 <- e[, j3, drop = FALSE]; y3 <- y0[, j3, drop = FALSE]
+  ll[, j3] <- (y3 * log(cg + (1 - cg) * stats::plogis(e3)) +
+                 (1 - y3) * (log1p(-cg) + stats::plogis(-e3, log.p = TRUE))) * obs[, j3, drop = FALSE]
+  ll
+}
 
 # Posterior mode and curvature scale of theta for every person, by Newton's
-# method (the log-posterior is strictly concave; steps capped at 1).
+# method (the log-posterior is strictly concave; steps capped at 1). With 3PL
+# items it need not be concave, and the steps use Fisher's weight (scoring).
 .posterior_mode <- function(a, lin0, x, obs, y0, beta, eta, start = NULL,
-                            tol = 1e-8, max_iter = 100) {
+                            tol = 1e-8, max_iter = 100, guess = NULL) {
   mu <- as.vector(x %*% beta); s2 <- as.vector(exp(x %*% eta))
   m  <- if (is.null(start)) mu else start
   for (it in seq_len(max_iter)) {
-    P    <- stats::plogis(outer(m, a) + lin0)
-    grad <- as.vector(((y0 - P) * obs) %*% a) - (m - mu) / s2
-    info <- as.vector((P * (1 - P) * obs) %*% (a^2)) + 1 / s2
+    rt   <- .resp_terms(outer(m, a) + lin0, y0, obs, guess, hessian = TRUE)
+    grad <- as.vector(rt$R %*% a) - (m - mu) / s2
+    info <- as.vector(rt$F %*% (a^2)) + 1 / s2
     step <- pmax(pmin(grad / info, 1), -1)
     m    <- m + step
     if (max(abs(step)) < tol) break
   }
-  P    <- stats::plogis(outer(m, a) + lin0)
-  info <- as.vector((P * (1 - P) * obs) %*% (a^2)) + 1 / s2
+  rt   <- .resp_terms(outer(m, a) + lin0, y0, obs, guess, hessian = TRUE)
+  info <- as.vector(rt$F %*% (a^2)) + 1 / s2
   list(mode = m, scale = 1 / sqrt(info), iterations = it)
 }
 
 # Adaptive E-step. Returns list(q = N x n posterior weights, loglik, loglik_i,
 # Theta = N x n nodes, mode = posterior modes for warm starts).
-.estep_aq <- function(a, b, g, x, dat, beta, eta, n_nodes = 21, start = NULL, w = NULL) {
+.estep_aq <- function(a, b, g, x, dat, beta, eta, n_nodes = 21, start = NULL, w = NULL, guess = NULL) {
   N <- nrow(dat)
   if (is.null(w)) w <- rep(1, N)
   rule <- .gauss_hermite(n_nodes)
   obs  <- !is.na(dat); y0 <- ifelse(obs, dat, 0)
   lin0 <- rep(1, N) %*% t(b) + x %*% t(g)
-  pm   <- .posterior_mode(a, lin0, x, obs, y0, beta, eta, start)
+  pm   <- .posterior_mode(a, lin0, x, obs, y0, beta, eta, start, guess = guess)
   mu   <- as.vector(x %*% beta); sd_i <- sqrt(as.vector(exp(x %*% eta)))
   Theta <- pm$mode + sqrt(2) * pm$scale %o% rule$z
   L <- matrix(0, N, n_nodes)                                 # log f_i(theta_il)
   for (l in seq_len(n_nodes)) {
     e <- outer(Theta[, l], a) + lin0
-    L[, l] <- rowSums((y0 * stats::plogis(e, log.p = TRUE) + (1 - y0) * stats::plogis(-e, log.p = TRUE)) * obs) +
+    L[, l] <- rowSums(.resp_loglik(e, y0, obs, guess)) +
               stats::dnorm(Theta[, l], mu, sd_i, log = TRUE)
   }
   Lw  <- L + rep(1, N) %*% t(rule$logw)
@@ -62,13 +111,17 @@
 }
 
 # Expected complete-data log-likelihood of each item (J-vector).
-.q_items <- function(a, b, g, x, dat, Theta, q) {
+.q_items <- function(a, b, g, x, dat, Theta, q, guess = NULL) {
   N <- nrow(dat); obs <- !is.na(dat); y0 <- ifelse(obs, dat, 0)
   lin0 <- rep(1, N) %*% t(b) + x %*% t(g)
+  j3 <- if (is.null(guess)) integer(0) else which(!is.na(guess))
   out <- numeric(ncol(dat))
   for (l in seq_len(ncol(Theta))) {
     eta_l <- outer(Theta[, l], a) + lin0
-    out <- out + colSums(q[, l] * obs * (y0 * eta_l - log1p(exp(-abs(eta_l))) - pmax(eta_l, 0)))
+    ll <- y0 * eta_l - log1p(exp(-abs(eta_l))) - pmax(eta_l, 0)
+    if (length(j3))                          # 3PL items
+      ll[, j3] <- .resp_loglik(eta_l[, j3, drop = FALSE], y0[, j3, drop = FALSE], obs[, j3, drop = FALSE], guess[j3])
+    out <- out + colSums(q[, l] * obs * ll)
   }
   out
 }
@@ -80,22 +133,30 @@
 # with the slope held fixed, and their common slope one Newton step from the
 # gradient and curvature summed over them; the 1PL items share one step
 # fraction, halved until their total objective does not decrease.
-.mstep_items <- function(a, b, g, x, dat, q, Theta, n_newton = 2, w = NULL, onepl = NULL) {
+#
+# 3PL items take Fisher-scoring steps (Fisher's weight instead of the
+# negative Hessian, which need not be positive definite).
+.mstep_items <- function(a, b, g, x, dat, q, Theta, n_newton = 2, w = NULL, onepl = NULL, guess = NULL) {
   N <- nrow(dat); J <- ncol(dat); K <- ncol(x); m <- 2 + K
   if (!is.null(w)) q <- w * q                # weighted posterior counts
   one <- !is.null(onepl) && any(onepl)
   obs <- !is.na(dat); y0 <- ifelse(obs, dat, 0)
   pairs <- which(upper.tri(diag(m), diag = TRUE), arr.ind = TRUE)   # (u, v), u <= v
-  Qold  <- .q_items(a, b, g, x, dat, Theta, q)
+  Qold  <- .q_items(a, b, g, x, dat, Theta, q, guess)
   for (it in seq_len(n_newton)) {
     lin0 <- rep(1, N) %*% t(b) + x %*% t(g)
     G <- matrix(0, m, J)                   # gradient, rows = (a, b, g_1..g_K)
     H <- matrix(0, nrow(pairs), J)         # negative Hessian, upper triangle
     for (l in seq_len(ncol(Theta))) {
       th <- Theta[, l]
-      P  <- stats::plogis(outer(th, a) + lin0)
-      R  <- (y0 - P) * obs
-      V  <- P * (1 - P) * obs
+      if (is.null(guess)) {
+        P  <- stats::plogis(outer(th, a) + lin0)
+        R  <- (y0 - P) * obs
+        V  <- P * (1 - P) * obs
+      } else {
+        rt <- .resp_terms(outer(th, a) + lin0, y0, obs, guess, hessian = TRUE)
+        R  <- rt$R; V <- rt$F
+      }
       Z  <- cbind(th, 1, x)
       G  <- G + crossprod(q[, l] * Z, R)
       Zp <- q[, l] * Z[, pairs[, 1], drop = FALSE] * Z[, pairs[, 2], drop = FALSE]
@@ -116,7 +177,7 @@
     for (h in 0:10) {
       a_n <- a + frac * step[1, ]; b_n <- b + frac * step[2, ]
       g_n <- g + t(step[3:m, , drop = FALSE]) * frac
-      Qnew <- .q_items(a_n, b_n, g_n, x, dat, Theta, q)
+      Qnew <- .q_items(a_n, b_n, g_n, x, dat, Theta, q, guess)
       bad <- Qnew < Qold - 1e-10
       if (one) bad[onepl] <- sum(Qnew[onepl]) < sum(Qold[onepl]) - 1e-10
       if (!any(bad) || h == 10) break
@@ -126,7 +187,7 @@
     a <- a + frac * step[1, ]; b <- b + frac * step[2, ]
     g <- g + t(step[3:m, , drop = FALSE]) * frac
     g[1, ] <- 0
-    Qold <- .q_items(a, b, g, x, dat, Theta, q)
+    Qold <- .q_items(a, b, g, x, dat, Theta, q, guess)
   }
   list(a = a, b = b, g = g)
 }
@@ -159,7 +220,8 @@
 # min_iter iterations, the change shrank by less than stall_ratio. EM is only a
 # warm start for Newton.
 .em_aq <- function(a, b, g, x, dat, beta, eta, n_nodes = 21, tol = 0.005,
-                   max_iter = 500, stall_ratio = NULL, min_iter = 3, verbose = FALSE, w = NULL, onepl = NULL) {
+                   max_iter = 500, stall_ratio = NULL, min_iter = 3, verbose = FALSE, w = NULL, onepl = NULL,
+                   guess = NULL) {
   t0 <- proc.time()[3]
   J <- ncol(dat); K <- ncol(x)
   g <- if (is.null(dim(g))) matrix(g, J, K) else g
@@ -167,9 +229,9 @@
   mode <- NULL; prev_change <- Inf; stop_reason <- "max_iter"
   for (it in seq_len(max_iter)) {
     old <- c(a, b, g, beta, eta)
-    es  <- .estep_aq(a, b, g, x, dat, beta, eta, n_nodes, start = mode, w = w)
+    es  <- .estep_aq(a, b, g, x, dat, beta, eta, n_nodes, start = mode, w = w, guess = guess)
     mode <- es$mode
-    ip  <- .mstep_items(a, b, g, x, dat, es$q, es$Theta, w = w, onepl = onepl)
+    ip  <- .mstep_items(a, b, g, x, dat, es$q, es$Theta, w = w, onepl = onepl, guess = guess)
     st  <- .mstep_struct(x, es$Theta, es$q, beta, eta, w = w)
     a <- ip$a; b <- ip$b; g <- ip$g; beta <- st$beta; eta <- st$eta
     change <- max(abs(c(a, b, g, beta, eta) - old))

@@ -150,21 +150,43 @@
   out
 }
 
-# Item types: "2PL" or "1PL" for all items, or one per item (in column order,
-# or named by item). Returns a logical vector (TRUE = 1PL), or NULL if all 2PL.
-.prepare_itemtype <- function(itemtype, items) {
-  if (is.null(itemtype)) return(NULL)
-  if (!is.character(itemtype) || !all(itemtype %in% c("1PL", "2PL")))
-    stop("`itemtype` must be \"1PL\" or \"2PL\", for all items or one per item.", call. = FALSE)
+# Item types: "2PL", "1PL" or "3PL" for all items, or one per item (in column
+# order, or named by item), and the lower asymptotes of the 3PL items
+# (`guessing`: one number for all 3PL items, or one value per item, in column
+# order or named by item; NA for items that are not 3PL). Returns
+# list(types, onepl = logical (TRUE = 1PL) or NULL if none, guess = J-vector
+# (NA for non-3PL items) or NULL if none).
+.prepare_itemtype <- function(itemtype, items, guessing = NULL) {
   J <- length(items)
-  if (length(itemtype) == 1) itemtype <- rep(itemtype, J)
-  if (length(itemtype) != J) stop("`itemtype` must have length 1 or one entry per item (", J, ").", call. = FALSE)
-  if (!is.null(names(itemtype))) {
-    if (!setequal(names(itemtype), items)) stop("The names of `itemtype` must be the item names.", call. = FALSE)
-    itemtype <- itemtype[items]
+  if (is.null(itemtype)) itemtype <- "2PL"
+  if (!is.character(itemtype) || !all(itemtype %in% c("1PL", "2PL", "3PL")))
+    stop("`itemtype` must be \"1PL\", \"2PL\" or \"3PL\", for all items or one per item.", call. = FALSE)
+  .per_item <- function(v, nm) {
+    if (length(v) == 1 && is.null(names(v))) return(rep(v, J))
+    if (length(v) != J) stop("`", nm, "` must have length 1 or one entry per item (", J, ").", call. = FALSE)
+    if (!is.null(names(v))) {
+      if (!setequal(names(v), items)) stop("The names of `", nm, "` must be the item names.", call. = FALSE)
+      v <- v[as.character(items)]
+    }
+    unname(v)
   }
-  onepl <- unname(itemtype == "1PL")
-  if (any(onepl)) onepl else NULL
+  itemtype <- .per_item(itemtype, "itemtype")
+  is3 <- itemtype == "3PL"
+  guess <- NULL
+  if (!is.null(guessing)) {
+    if (!any(is3)) stop("`guessing` is used only with 3PL items (`itemtype = \"3PL\"`).", call. = FALSE)
+    if (!is.numeric(guessing) && !all(is.na(guessing)))
+      stop("`guessing` must be numeric.", call. = FALSE)
+    guessing <- if (length(guessing) == 1 && is.null(names(guessing))) ifelse(is3, guessing, NA_real_) else
+      as.numeric(.per_item(guessing, "guessing"))
+    if (any(!is.na(guessing) & !is3)) stop("`guessing` must be NA for items that are not 3PL.", call. = FALSE)
+    if (any(guessing < 0 | guessing >= 1, na.rm = TRUE)) stop("`guessing` values must be in [0, 1).", call. = FALSE)
+    guess <- as.numeric(guessing)
+  }
+  if (any(is3) && (is.null(guess) || anyNA(guess[is3])))
+    stop("3PL items need a fixed lower asymptote in `guessing` (estimating it is not available yet).", call. = FALSE)
+  onepl <- itemtype == "1PL"
+  list(types = itemtype, onepl = if (any(onepl)) onepl else NULL, guess = guess)
 }
 
 .prepare_cluster <- function(cluster, person_data) {
@@ -188,9 +210,13 @@
   which(m < min_count)
 }
 
-.default_start <- function(dat, K) {
+# Start values; for 3PL items (guess) the intercept comes from the proportion
+# correct above the lower asymptote.
+.default_start <- function(dat, K, guess = NULL) {
   J <- ncol(dat)
-  list(a = rep(1, J), b = stats::qlogis(pmin(pmax(colMeans(dat, na.rm = TRUE), .01), .99)),
+  p <- colMeans(dat, na.rm = TRUE)
+  if (!is.null(guess)) p <- ifelse(is.na(guess), p, (p - guess) / (1 - guess))
+  list(a = rep(1, J), b = stats::qlogis(pmin(pmax(p, .01), .99)),
        g = matrix(0, J, K), beta = rep(0, K), eta = rep(0, K))
 }
 

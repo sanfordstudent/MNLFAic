@@ -87,7 +87,7 @@ test_that("mnlfa_ic(itemtype =): all, mixed, named; inference paths; checks", {
   Rw <- ilsa_replicates(w, (school + 1) %/% 2, (school + 1) %% 2)
   fr <- mnlfa_ic(s$dat, pd, ~ g1 + z, itemtype = "1PL", weights = w, replicate_weights = Rw, control = ctl)
   expect_identical(fr$inference$settings$vcov_type, "replicate")
-  expect_error(mnlfa_ic(s$dat, pd, ~ g1, itemtype = "3PL"), "1PL")
+  expect_error(mnlfa_ic(s$dat, pd, ~ g1, itemtype = "4PL"), "1PL")
   expect_error(mnlfa_ic(s$dat, pd, ~ g1, itemtype = c("1PL", "2PL")), "one entry per item")
   s2 <- .restore_stage1_fit(.compact_stage1_fit(f1$stage1))
   expect_equal(s2$vcov, f1$stage1$vcov, tolerance = 1e-10)

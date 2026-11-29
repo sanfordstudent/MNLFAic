@@ -9,7 +9,7 @@
          info_upper = info[upper.tri(info, diag = TRUE)], D = nrow(info),
          N = if (!is.null(fit$post)) nrow(fit$post) else fit$N,
          loglik = fit$loglik, convergence = fit$convergence,
-         anchor = if (!is.null(fit$anchor)) fit$anchor else 1L, onepl = fit$onepl,
+         anchor = if (!is.null(fit$anchor)) fit$anchor else 1L, onepl = fit$onepl, guess = fit$guess,
          vcov_type = if (!is.null(fit$vcov_type)) fit$vcov_type else "model",
          cluster_scores = fit$cluster_scores, n_clusters = fit$n_clusters, t_df = fit$t_df,
          replicate = fit$replicate, rep_method = fit$rep_method, rep_fay = fit$rep_fay), extra)

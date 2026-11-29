@@ -56,12 +56,15 @@
 #         weighted (pseudo-) log-likelihood
 # onepl : optional logical (one per item, fitted order): 1PL items, which share
 #         one slope
+# guess : optional lower asymptotes (fitted order; NA = no asymptote) of 3PL
+#         items, fixed (see .resp_terms())
 # Returns the estimates (beta, eta, alpha.vec = slopes, beta.vec = intercepts,
 # gamma.mat = J x K DIF), post (N x n posterior weights), nodes (N x n), info
-# (observed information, anchor removed), loglik, convergence.
+# (observed information, anchor removed), loglik, convergence, guess.
 .fit_stage1_anchor1 <- function(dat, x, start, em_tol = 0.005, em_stall = 0.5, newton_tol = 1e-4,
                                 max_newton = 25, n_nodes = 21, max_fallback = 3,
-                                fallback_em_iter = 50, verbose = FALSE, w = NULL, onepl = NULL) {
+                                fallback_em_iter = 50, verbose = FALSE, w = NULL, onepl = NULL,
+                                guess = NULL) {
   t_start <- proc.time()[3]
   J <- ncol(dat); K <- ncol(x)
   start_g <- if (is.null(dim(start$g))) matrix(start$g, J, K) else start$g
@@ -69,19 +72,20 @@
   if (!is.null(Tm)) start$a[onepl] <- mean(start$a[onepl])        # start on the restriction
 
   em <- .em_aq(start$a, start$b, start_g, x, dat, start$beta, start$eta, n_nodes = n_nodes,
-               tol = em_tol, stall_ratio = em_stall, verbose = verbose, w = w, onepl = onepl)
+               tol = em_tol, stall_ratio = em_stall, verbose = verbose, w = w, onepl = onepl, guess = guess)
   em_iter <- em$iterations
   last_mode <- em$mode
   e_step <- function(u) {
-    es <- .estep_aq(u$a, u$b, u$g, x, dat, u$beta, u$eta, n_nodes, start = last_mode, w = w)
+    es <- .estep_aq(u$a, u$b, u$g, x, dat, u$beta, u$eta, n_nodes, start = last_mode, w = w, guess = guess)
     last_mode <<- es$mode
     es
   }
-  info_at <- function(u, es) .info_stage1(u$a, u$b, u$g, x, dat, u$beta, u$eta, es$q, es$Theta, w = w)
+  info_at <- function(u, es) .info_stage1(u$a, u$b, u$g, x, dat, u$beta, u$eta, es$q, es$Theta, w = w, guess = guess)
   if (verbose) message(sprintf("EM: %d iterations, %.0f s", em_iter, proc.time()[3] - t_start))
 
   em_more <- function(u) .em_aq(u$a, u$b, u$g, x, dat, u$beta, u$eta, n_nodes = n_nodes,
-                                tol = em_tol / 10, max_iter = fallback_em_iter, w = w, onepl = onepl)
+                                tol = em_tol / 10, max_iter = fallback_em_iter, w = w, onepl = onepl,
+                                guess = guess)
   can_fallback <- function() n_fallback < max_fallback
   fallback <- function(reason, it) {
     n_fallback <<- n_fallback + 1
@@ -106,7 +110,7 @@
 
   repeat {
     for (it in seq_len(max_newton)) {
-      score <- .score_stage1(u$a, u$b, u$g, x, dat, u$beta, u$eta, es$q, es$Theta, w = w)
+      score <- .score_stage1(u$a, u$b, u$g, x, dat, u$beta, u$eta, es$q, es$Theta, w = w, guess = guess)
       info  <- info_at(u, es)
       step  <- tryCatch(if (is.null(Tm)) solve(info, score) else
                           as.vector(Tm %*% solve(crossprod(Tm, info %*% Tm), crossprod(Tm, score))),
@@ -146,10 +150,10 @@
 
   info  <- info_at(u, es)
   info  <- (info + t(info)) / 2           # exactly symmetric
-  score <- .score_stage1(u$a, u$b, u$g, x, dat, u$beta, u$eta, es$q, es$Theta, w = w)
+  score <- .score_stage1(u$a, u$b, u$g, x, dat, u$beta, u$eta, es$q, es$Theta, w = w, guess = guess)
   if (!is.null(Tm)) score <- as.vector(crossprod(Tm, score))        # restricted score
   list(beta = u$beta, eta = u$eta, alpha.vec = u$a, beta.vec = u$b, gamma.mat = u$g,
-       post = es$q, nodes = es$Theta, info = info, loglik = ll,
+       post = es$q, nodes = es$Theta, info = info, loglik = ll, guess = guess,
        convergence = list(converged = converged, stop_reason = stop_reason, em_fallbacks = n_fallback,
                           quadrature = "adaptive", n_nodes = n_nodes, em_iterations = em_iter,
                           newton_iterations = length(ll_trace) - 1, max_step_over_se = max_ratio,
@@ -205,6 +209,8 @@
 #            replicate_method and fay set its constant (.set_replicate_vcov()).
 #   onepl  : optional logical, one per item (original order): 1PL items, which
 #            share one slope (see .restriction_matrix()). Stored in the fit.
+#   guess  : optional, one per item (original order): fixed lower asymptotes
+#            of 3PL items in [0, 1), NA for other items. Stored in the fit.
 # Items are reordered so the anchor comes first, fitted, and every output is
 # mapped back: alpha.vec, beta.vec, gamma.mat (row `anchor` is the fixed 0);
 # info (and vcov) laid out as beta (K), eta (K), a (J), b (J), then the DIF of
@@ -212,10 +218,17 @@
 # vcov_type ("model"/"cluster"), and with a cluster n_clusters and
 # cluster_scores (G x D).
 .fit_stage1 <- function(dat, x, start, anchor = "auto", cluster = NULL, weights = NULL, replicates = NULL,
-                        replicate_method = "JK2", fay = 0.5, onepl = NULL, ...) {
+                        replicate_method = "JK2", fay = 0.5, onepl = NULL, guess = NULL, ...) {
   J <- ncol(dat); K <- ncol(x)
   if (!is.null(onepl) && (length(onepl) != J || anyNA(onepl))) stop("`onepl` must have one value per item.", call. = FALSE)
   if (!is.null(onepl) && !any(onepl)) onepl <- NULL
+  if (!is.null(guess)) {
+    if (length(guess) != J || any(guess < 0 | guess >= 1, na.rm = TRUE))
+      stop("`guess` must have one value per item, in [0, 1) or NA.", call. = FALSE)
+    if (!is.null(onepl) && any(onepl & !is.na(guess))) stop("1PL items cannot have a lower asymptote.", call. = FALSE)
+    guess <- unname(as.numeric(guess))
+    if (all(is.na(guess))) guess <- NULL
+  }
   if (!is.null(weights) && (length(weights) != nrow(dat) || anyNA(weights) || any(weights < 0)))
     stop("`weights` must have one non-negative, non-missing value per person.", call. = FALSE)
   if (!is.null(replicates)) {
@@ -234,13 +247,13 @@
   ord <- c(a, setdiff(seq_len(J), a)); inv <- order(ord)        # original item j sits at position inv[j]
   dat_o <- dat[, ord, drop = FALSE]
   if (a == 1L) {
-    fit <- .fit_stage1_anchor1(dat, x, start, w = weights, onepl = onepl, ...)
+    fit <- .fit_stage1_anchor1(dat, x, start, w = weights, onepl = onepl, guess = guess, ...)
     P <- seq_len(nrow(fit$info))
   } else {
     g <- if (is.null(dim(start$g))) matrix(start$g, J, K) else start$g
     st <- start; st$a <- start$a[ord]; st$b <- start$b[ord]
     st$g <- g[ord, , drop = FALSE]; st$g[1, ] <- 0
-    fit <- .fit_stage1_anchor1(dat_o, x, st, w = weights, onepl = onepl[ord], ...)
+    fit <- .fit_stage1_anchor1(dat_o, x, st, w = weights, onepl = onepl[ord], guess = guess[ord], ...)
     ix_a <- 2 * K + seq_len(J); ix_b <- 2 * K + J + seq_len(J)
     g_pos <- function(r) 2 * K + 2 * J + (r - 2) * K + seq_len(K)   # DIF block of reordered item r >= 2
     P <- c(seq_len(2 * K), ix_a[inv], ix_b[inv],
@@ -256,6 +269,7 @@
   }
   fit$anchor <- a
   fit$onepl <- onepl
+  fit$guess <- guess
   if (!is.null(replicates)) {
     fit$replicate <- .replicate_contributions(S[, P, drop = FALSE], replicates - weights, fit$info, .fit_T(fit))
     return(.set_replicate_vcov(fit, replicate_method, fay))

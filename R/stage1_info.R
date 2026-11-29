@@ -2,10 +2,13 @@
 # Theta (N x n) and posterior weights q (N x n) of the current E-step, and
 # optional sampling weights w (N; default 1).
 # Packed layout: beta (K), eta (K), a (J), b (J), g_{2..J} row-major ((J-1) K).
+# `guess`: lower asymptotes of 3PL items (see .resp_terms()); with it the
+# complete-data score and Hessian in the linear predictor change, and the
+# Hessian is evaluated at the observed responses.
 
 # Analytic score of the marginal log-likelihood (Fisher's identity: the
 # posterior expectation of the complete-data score).
-.score_stage1 <- function(a, b, g, x, dat, beta, eta, q, Theta, w = NULL) {
+.score_stage1 <- function(a, b, g, x, dat, beta, eta, q, Theta, w = NULL, guess = NULL) {
   N <- nrow(dat); J <- ncol(dat); K <- ncol(x); n <- ncol(Theta)
   if (!is.null(w)) q <- w * q              # the score is linear in each person's q
   mu_i   <- as.vector(x %*% beta)
@@ -17,8 +20,7 @@
   s_beta <- numeric(N); s_eta <- numeric(N)
   for (l in seq_len(n)) {
     th  <- Theta[, l]
-    P   <- stats::plogis(outer(th, a) + lin0)
-    R   <- (y0 - P) * obs
+    R   <- .resp_terms(outer(th, a) + lin0, y0, obs, guess)$R
     qR  <- q[, l] * R
     da  <- da + colSums(th * qR)
     db  <- db + colSums(qR)
@@ -34,7 +36,7 @@
 #   I = sum_i w_i E[-H_i | y_i] - sum_i w_i Var(s_i | y_i),
 # with the posterior variance of the complete-data score accumulated node by
 # node as cross-products.
-.info_stage1 <- function(a, b, g, x, dat, beta, eta, q, Theta, w = NULL) {
+.info_stage1 <- function(a, b, g, x, dat, beta, eta, q, Theta, w = NULL, guess = NULL) {
   N <- nrow(dat); J <- ncol(dat); K <- ncol(x); n <- ncol(Theta)
   if (is.null(w)) w <- rep(1, N)
   D <- 2 * K + 2 * J + (J - 1) * K
@@ -46,7 +48,7 @@
 
   score_l <- function(l) {                 # complete-data score of every person at node l
     th <- Theta[, l]; r <- th - mu_i
-    R  <- (y0 - stats::plogis(outer(th, a) + lin0)) * obs
+    R  <- .resp_terms(outer(th, a) + lin0, y0, obs, guess)$R
     S  <- matrix(0, N, D)
     S[, ix$beta] <- x * (r / sig2)
     S[, ix$eta]  <- x * (-0.5 + 0.5 * r^2 / sig2)
@@ -72,8 +74,7 @@
   Hs <- matrix(0, nrow(pairs), J)
   for (l in seq_len(n)) {
     th <- Theta[, l]
-    P  <- stats::plogis(outer(th, a) + lin0)
-    V  <- P * (1 - P) * obs
+    V  <- .resp_terms(outer(th, a) + lin0, y0, obs, guess, hessian = TRUE)$V
     Z  <- cbind(th, 1, x)
     Hs <- Hs + crossprod(w * q[, l] * Z[, pairs[, 1], drop = FALSE] * Z[, pairs[, 2], drop = FALSE], V)
   }
@@ -92,6 +93,7 @@
 # colSums(w * S) equals .score_stage1(..., w = w).
 .stage1_person_scores <- function(fit, dat, x) {
   a <- fit$alpha.vec; b <- fit$beta.vec; g <- fit$gamma.mat; q <- fit$post; Theta <- fit$nodes
+  guess <- fit$guess                       # fitted item order, like dat
   N <- nrow(dat); J <- ncol(dat); K <- ncol(x); n <- ncol(Theta)
   D <- 2 * K + 2 * J + (J - 1) * K
   mu_i <- as.vector(x %*% fit$beta); sig2 <- as.vector(exp(x %*% fit$eta))
@@ -102,7 +104,7 @@
   S <- matrix(0, N, D)
   for (l in seq_len(n)) {
     th <- Theta[, l]; r <- th - mu_i; ql <- q[, l]
-    R  <- (y0 - stats::plogis(outer(th, a) + lin0)) * obs
+    R  <- .resp_terms(outer(th, a) + lin0, y0, obs, guess)$R
     S[, ix$beta] <- S[, ix$beta] + ql * x * (r / sig2)
     S[, ix$eta]  <- S[, ix$eta]  + ql * x * (-0.5 + 0.5 * r^2 / sig2)
     S[, ix$a]    <- S[, ix$a]    + ql * th * R

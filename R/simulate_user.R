@@ -130,7 +130,8 @@ simulate_mnlfa_ic <- function(person_data, person, item_data = NULL, item = NULL
 #'   `"none"`, or `"estimated"` (the estimates everywhere).
 #' @param ... Unused.
 #' @return A list of `nsim` response matrices, with the simulated truth as
-#'   attribute `"truth"`: a list with `slopes`, `intercepts`, `impact` (on the
+#'   attribute `"truth"`: a list with `slopes`, `intercepts`, `guessing` (only
+#'   for fits with 3PL items), `impact` (on the
 #'   latent mean), `variance_impact` (on the latent log-variance), `effects`
 #'   (item-covariate effects, or `NULL`), `residual_dif` and `form`, named as
 #'   the arguments of [simulate_mnlfa_ic()].
@@ -157,10 +158,12 @@ simulate.mnlfa_ic <- function(object, nsim = 1, seed = NULL, residual = c("flagg
   miss <- is.na(d$responses)
   sims <- .with_seed(seed, lapply(seq_len(nsim), function(i) {
     s <- .simulate_itemcov_data(d$x, unname(f$alpha.vec), unname(f$beta.vec), W, gam, eps,
-                                unname(s2$alpha), unname(f$eta), metric = .form_metric(object$control$form))
+                                unname(s2$alpha), unname(f$eta), metric = .form_metric(object$control$form),
+                                guess = if (is.null(f$guess)) NULL else unname(f$guess))
     r <- s$dat; r[miss] <- NA; colnames(r) <- d$items; r
   }))
-  attr(sims, "truth") <- list(slopes = f$alpha.vec, intercepts = f$beta.vec, impact = s2$alpha,
-                              variance_impact = f$eta, effects = gam, residual_dif = eps, form = object$control$form)
+  attr(sims, "truth") <- c(list(slopes = f$alpha.vec, intercepts = f$beta.vec), if (!is.null(f$guess)) list(guessing = f$guess),
+                           list(impact = s2$alpha,
+                                variance_impact = f$eta, effects = gam, residual_dif = eps, form = object$control$form))
   sims
 }

@@ -98,9 +98,13 @@ print.mnlfa_ic <- function(x, digits = 3, ...) {
   des <- x$coding$design
   cat("  item covariates:", if (is.null(des)) "none" else paste(names(des$coding), collapse = ", "), "\n")
   it <- x$coding$itemtype
-  if (!is.null(it) && any(it == "1PL"))
-    cat(if (all(it == "1PL")) "  item type: 1PL (one common slope)\n" else
-          sprintf("  item types: %d 1PL (one common slope), %d 2PL\n", sum(it == "1PL"), sum(it == "2PL")))
+  if (!is.null(it) && any(it != "2PL")) {
+    lab <- c(`1PL` = "1PL (one common slope)", `2PL` = "2PL", `3PL` = "3PL (fixed guessing; experimental)")
+    n_t <- table(factor(it, levels = names(lab)))
+    n_t <- n_t[n_t > 0]
+    cat(if (length(n_t) == 1) paste0("  item type: ", lab[names(n_t)], "\n") else
+          paste0("  item types: ", paste(n_t, lab[names(n_t)], collapse = ", "), "\n"))
+  }
   if (!is.null(d$weights))
     cat("  sampling weights", if (is.null(d$weight_by)) "" else
           sprintf("(%s scaling within %d groups)", x$control$weight_scale, length(unique(d$weight_by))), "\n")
@@ -198,7 +202,8 @@ print.summary.mnlfa_ic <- function(x, digits = 3, ...) {
 #'   (item-covariate effects on DIF, with implied categories), `"residual"` or
 #'   `"total"` (residual and total DIF, items in rows and person covariates in
 #'   columns), `"slopes"` or `"intercepts"` (baseline item parameters, for the
-#'   reference person with all covariates at 0).
+#'   reference person with all covariates at 0), or `"guessing"` (the fixed
+#'   lower asymptotes of 3PL items; `NA` for other items).
 #' @param ... Unused.
 #' @return A named vector, or a matrix for `"residual"` and `"total"`.
 #' @example man-roxygen/example-fit.R
@@ -207,7 +212,8 @@ print.summary.mnlfa_ic <- function(x, digits = 3, ...) {
 #' coef(fit, "effects")   # item-covariate effects on DIF
 #' coef(fit, "residual")  # residual DIF, items x person covariates
 #' @export
-coef.mnlfa_ic <- function(object, type = c("mean", "variance", "effects", "residual", "total", "slopes", "intercepts"), ...) {
+coef.mnlfa_ic <- function(object, type = c("mean", "variance", "effects", "residual", "total", "slopes", "intercepts",
+                                         "guessing"), ...) {
   type <- match.arg(type)
   s2 <- object$stage2; f <- object$stage1
   switch(type,
@@ -223,7 +229,8 @@ coef.mnlfa_ic <- function(object, type = c("mean", "variance", "effects", "resid
     residual = s2$eps,
     total = s2$nu_total,
     slopes = f$alpha.vec,
-    intercepts = f$beta.vec)
+    intercepts = f$beta.vec,
+    guessing = if (is.null(f$guess)) stats::setNames(rep(NA_real_, length(f$alpha.vec)), names(f$alpha.vec)) else f$guess)
 }
 
 #' Confidence intervals for an mnlfa_ic fit

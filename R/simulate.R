@@ -14,6 +14,7 @@
 # alpha, omega : K-vectors (impact on mean and log-variance)
 # seed         : if not NULL, the data use this seed and the caller's RNG state
 #                is restored afterwards
+# guess        : optional lower asymptotes (J-vector, NA = none) of 3PL items
 # cluster, icc : optional clustering of persons. With a cluster vector and
 #                icc > 0, theta's residual is split into a cluster part and a
 #                person part, theta_i = mu_i + sigma_i (sqrt(1 - icc) e_i +
@@ -21,7 +22,7 @@
 #                model's and only within-cluster dependence is added.
 .simulate_itemcov_data <- function(x, lambda, nu0, W = NULL, gamma = NULL, eps, alpha, omega,
                                    metric = c("difficulty", "logit"), seed = NULL,
-                                   cluster = NULL, icc = 0) {
+                                   cluster = NULL, icc = 0, guess = NULL) {
   metric <- match.arg(metric)
   .with_seed(seed, {
     N <- nrow(x); J <- length(lambda); K <- ncol(x)
@@ -36,7 +37,12 @@
       theta <- as.vector(x %*% alpha) + sqrt(exp(as.vector(x %*% omega))) * (sqrt(1 - icc) * e + sqrt(icc) * u)
     }
     lp  <- outer(theta, lambda) + rep(1, N) %*% t(nu0) + x %*% t(nu)
-    dat <- matrix(stats::rbinom(N * J, 1, stats::plogis(lp)), N, J)
+    pr  <- stats::plogis(lp)
+    if (!is.null(guess)) {                 # 3PL items: lower asymptotes
+      cg <- matrix(ifelse(is.na(guess), 0, guess), N, J, byrow = TRUE)
+      pr <- cg + (1 - cg) * pr
+    }
+    dat <- matrix(stats::rbinom(N * J, 1, pr), N, J)
     list(dat = dat, x = x, theta = theta,
          truth = list(lambda = lambda, nu0 = nu0, nu = nu, W = W, gamma = gamma,
                       eps = eps, alpha = alpha, omega = omega, metric = metric))

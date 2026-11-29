@@ -47,7 +47,14 @@
 #'   the order of the columns of `responses` or named by item, in which case
 #'   all `"1PL"` items share one slope and the `"2PL"` items have their own.
 #'   With only 1PL items, the difficulty and slope-intercept forms (see
-#'   [mnlfa_control()]) differ only by the common slope.
+#'   [mnlfa_control()]) differ only by the common slope. `"3PL"`
+#'   (experimental): a 2PL item with a lower asymptote (guessing) given in
+#'   `guessing`; see Details.
+#' @param guessing Lower asymptotes of the 3PL items (experimental): one
+#'   number for all 3PL items, or one value per item (in the order of the
+#'   columns of `responses`, or named by item; `NA` for items that are not
+#'   3PL). The asymptotes are fixed at these values, e.g. 1 / (number of
+#'   response options); estimating them is not available yet.
 #' @param cluster Optional cluster identifier (vector with one value per
 #'   person, or the name of a column of `person_data`). Adds a cluster-robust
 #'   covariance for inference, or, with
@@ -93,6 +100,15 @@
 #'   IEA's pooled analyses; this is valid because the groups are independent
 #'   samples.
 #'
+#'   **3PL items (experimental).** A 3PL item's probability of a correct
+#'   response is \eqn{c_j + (1 - c_j)} times the 2PL probability, with the
+#'   lower asymptote \eqn{c_j} fixed at its value in `guessing`. DIF and
+#'   item-covariate effects remain shifts in difficulty (or intercepts), and
+#'   the asymptotes have no DIF. The identification of DIF is unchanged: the
+#'   asymptotes are not affected by shifts of the latent mean. If guessing
+#'   differs between groups of persons, that difference appears as difficulty
+#'   DIF, mostly for hard items.
+#'
 #' @return An object of class `mnlfa_ic`; see [summary.mnlfa_ic()],
 #'   [dif_table()], [coef.mnlfa_ic()], [confint.mnlfa_ic()], [diagnose()] and
 #'   [infer()].
@@ -105,7 +121,7 @@
 #' summary(fit)
 #' @export
 mnlfa_ic <- function(responses, person_data, person, item_data = NULL, item = NULL, itemtype = "2PL",
-                     cluster = NULL,
+                     guessing = NULL, cluster = NULL,
                      weights = NULL, weight_by = NULL, replicate_weights = NULL,
                      control = mnlfa_control(), inference = TRUE, start = NULL,
                      na_action = c("fail", "omit")) {
@@ -121,18 +137,19 @@ mnlfa_ic <- function(responses, person_data, person, item_data = NULL, item = NU
   # weights without cluster or replicates: each person is a cluster (robust)
   cl_fit <- if (weighted && is.null(prep$cluster) && is.null(prep$replicates)) seq_len(nrow(prep$dat)) else prep$cluster
   dat <- prep$dat; x <- prep$x; J <- ncol(dat); K <- ncol(x)
-  onepl <- .prepare_itemtype(itemtype, colnames(dat))
-  if (is.null(start)) start <- .default_start(dat, K)
+  ity <- .prepare_itemtype(itemtype, colnames(dat), guessing)
+  if (is.null(start)) start <- .default_start(dat, K, ity$guess)
 
   fit <- .fit_stage1(dat, x, start, anchor = control$anchor, cluster = cl_fit, weights = prep$weights,
                      replicates = prep$replicates, replicate_method = control$replicate_method, fay = control$fay,
-                     onepl = onepl,
+                     onepl = ity$onepl, guess = ity$guess,
                      em_tol = control$em_tol, em_stall = control$em_stall, newton_tol = control$newton_tol,
                      max_newton = control$max_newton, n_nodes = control$n_nodes,
                      max_fallback = control$max_fallback, fallback_em_iter = control$fallback_em_iter,
                      verbose = control$verbose)
   colnames(fit$gamma.mat) <- colnames(x); rownames(fit$gamma.mat) <- colnames(dat)
   names(fit$alpha.vec) <- names(fit$beta.vec) <- colnames(dat)
+  if (!is.null(fit$guess)) names(fit$guess) <- colnames(dat)
   names(fit$beta) <- names(fit$eta) <- colnames(x)
   fit$N <- nrow(dat)
   fit$cluster_is_person <- weighted && is.null(prep$cluster) && is.null(prep$replicates)
@@ -144,7 +161,7 @@ mnlfa_ic <- function(responses, person_data, person, item_data = NULL, item = NU
                 responses = dat, x = x, cluster = prep$cluster, weights = prep$weights, weight_by = prep$weight_by,
                 kept = prep$kept, N_input = prep$N_input),
     coding = list(person_terms = prep$person_terms, person_levels = prep$person_levels, design = prep$design,
-                  itemtype = ifelse(if (is.null(onepl)) rep(FALSE, J) else onepl, "1PL", "2PL"),
+                  itemtype = ity$types,
                   form = control$form),
     stage1 = fit, stage2 = NULL, inference = NULL, control = control,
     timing = c(stage1 = unname(t1 - t0))), class = "mnlfa_ic")

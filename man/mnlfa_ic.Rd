@@ -11,6 +11,7 @@ mnlfa_ic(
   item_data = NULL,
   item = NULL,
   itemtype = "2PL",
+  guessing = NULL,
   cluster = NULL,
   weights = NULL,
   weight_by = NULL,
@@ -59,7 +60,15 @@ the latent metric is unchanged), or a vector with one entry per item, in
 the order of the columns of \code{responses} or named by item, in which case
 all \code{"1PL"} items share one slope and the \code{"2PL"} items have their own.
 With only 1PL items, the difficulty and slope-intercept forms (see
-\code{\link[=mnlfa_control]{mnlfa_control()}}) differ only by the common slope.}
+\code{\link[=mnlfa_control]{mnlfa_control()}}) differ only by the common slope. \code{"3PL"}
+(experimental): a 2PL item with a lower asymptote (guessing) given in
+\code{guessing}; see Details.}
+
+\item{guessing}{Lower asymptotes of the 3PL items (experimental): one
+number for all 3PL items, or one value per item (in the order of the
+columns of \code{responses}, or named by item; \code{NA} for items that are not
+3PL). The asymptotes are fixed at these values, e.g. 1 / (number of
+response options); estimating them is not available yet.}
 
 \item{cluster}{Optional cluster identifier (vector with one value per
 person, or the name of a column of \code{person_data}). Adds a cluster-robust
@@ -136,6 +145,15 @@ factors. When groups are pooled, as with countries in an international
 assessment, replicate r perturbs zone r in every group at once, as in the
 IEA's pooled analyses; this is valid because the groups are independent
 samples.
+
+\strong{3PL items (experimental).} A 3PL item's probability of a correct
+response is \eqn{c_j + (1 - c_j)} times the 2PL probability, with the
+lower asymptote \eqn{c_j} fixed at its value in \code{guessing}. DIF and
+item-covariate effects remain shifts in difficulty (or intercepts), and
+the asymptotes have no DIF. The identification of DIF is unchanged: the
+asymptotes are not affected by shifts of the latent mean. If guessing
+differs between groups of persons, that difference appears as difficulty
+DIF, mostly for hard items.
 }
 \examples{
 # Small example (a real analysis would use more persons, items and draws);
