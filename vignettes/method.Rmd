@@ -123,10 +123,10 @@ given by Chen et al. (2023). This means that:
    Fang & Santos, 2019).
    - Intervals are symmetric: the estimate plus or minus a quantile of the
      absolute bootstrap deviations.
-   - p-values for residual and total DIF are computed on the logit scale, because
-     difficulty-scale draws divide by each draw's slope and are heavy-tailed;
-     residual DIF is flagged by the Benjamini-Hochberg procedure across all items and
-     person covariates.
+   - p-values for residual and total DIF are computed on the logit scale (the
+     hypothesis of no DIF is the same on both scales); residual DIF is flagged
+     by the Benjamini-Hochberg procedure across all items and person
+     covariates.
    - Categorical item covariates get a joint Wald test per person covariate.
 
 Impact on the latent log-variance is not affected by the indeterminacy and gets

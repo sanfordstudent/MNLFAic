@@ -99,6 +99,12 @@ test_that("difficulty metric: residual-DIF p-values are computed on the logit sc
   # under 5% on Windows, 7% on Linux
   expect_lt(mean(dp > 0), 0.15)
   expect_equal(pd$residual$est, -pl$residual$est / rep(b$fit$alpha.vec, b$K), tolerance = 1e-10)
+  # difficulty-scale p-values are returned alongside (difficulty metric only), in the same row order
+  expect_length(pd$p_difficulty$residual, nrow(pd$residual))
+  expect_length(pd$p_difficulty$total, nrow(pd$total))
+  expect_true(all(pd$p_difficulty$residual >= 0 & pd$p_difficulty$residual <= 1))
+  expect_gt(stats::cor(pd$p_difficulty$residual, pd$residual$p), 0.9)
+  expect_null(pl$p_difficulty)
 })
 
 test_that("category-specific impacts (difficulty metric)", {

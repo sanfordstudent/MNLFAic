@@ -346,9 +346,12 @@
   ci_rule <- if (center == "null") "null" else "paper"
 
   # Difficulty metric: estimates and intervals in difficulty units, but
-  # "DIF = 0" is tested on the logit scale (the same null hypothesis; dividing
-  # by each draw's slope makes difficulty-scale draws heavy-tailed and costs
-  # the small p-values BH relies on).
+  # "DIF = 0" is tested on the logit scale (the same null hypothesis). This
+  # was chosen when the draws were made in logit coordinates, where
+  # difficulty-scale draws were ratios with heavy tails; with the draws now
+  # made in difficulty coordinates, the logit-scale draws are the products
+  # (slope x difficulty). The difficulty-scale p-values are also returned
+  # ($p_difficulty, not used for flags) so that the two can be compared.
   lam_cell <- rep(fit$alpha.vec, K)
   p_logit <- function(draws_logit, center_vals, est_vals)
     colMeans(abs(dev(draws_logit, -lam_cell * as.vector(center_vals))) >=
@@ -369,6 +372,13 @@
   residual$p_bh <- stats::p.adjust(residual$p, "BH")
   residual$flag <- !is.na(residual$p_bh) & residual$p_bh < fdr
   total <- item_df(est$nu_total, e_nu, if (logit_p) p_logit(d$total_logit, g_center$nu_total, est$nu_total))
+  # difficulty-scale p-values (difficulty metric only; same rule, from the
+  # difficulty-scale deviations), in the row order of residual and total
+  p_difficulty <- if (logit_p) {
+    p_d <- function(e, est_vals) colMeans(abs(e) >= rep(1, M) %o% (abs(as.vector(est_vals)) * (1 - 1e-12)))
+    pr <- p_d(e_eps, est$eps); pr[as.vector(structural)] <- NA
+    list(residual = pr, total = p_d(e_nu, est$nu_total))
+  } else NULL
   impact <- cbind(data.frame(covariate = cov_names),
                   .summarise_draws(est$alpha, e_alpha, sig, ci_rule, ci_shape_effects))
 
@@ -443,6 +453,7 @@
     residual = residual, total = total, gamma = gamma, variance = variance, slopes = slopes, guessing = guessing,
     category_effects = category_effects, joint = joint, impact = impact,
     impact_by_category = impact_by_category, point = est, structural_zero = structural,
+    p_difficulty = p_difficulty,
     # cells the threshold centering kept off the fitted plane (J x K logical;
     # NULL for other centers)
     off_plane = if (center == "threshold") matrix(!small, J, K, dimnames = list(NULL, cov_names)) else NULL,
