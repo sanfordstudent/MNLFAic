@@ -16,7 +16,12 @@
 }
 
 .need_inference <- function(object) {
-  if (is.null(object$inference)) stop("No inference yet: run infer(object) or mnlfa_ic(..., inference = TRUE).", call. = FALSE)
+  if (is.null(object$inference)) {
+    if (.vcov_singular(object$stage1))
+      stop("No inference: the Stage-1 information matrix is singular, so the covariance is NA (see the warning ",
+           "given when the model was fitted).", call. = FALSE)
+    stop("No inference yet: run infer(object) or mnlfa_ic(..., inference = TRUE).", call. = FALSE)
+  }
 }
 
 # With a design-based (cluster-robust or replicate) covariance: "sandwich" or
@@ -169,7 +174,8 @@ print.mnlfa_ic <- function(x, digits = 3, ...) {
   cat("\nImpact on the latent mean (latent SD per unit):\n")
   if (is.null(x$inference)) {
     print(round(x$stage2$alpha, digits))
-    cat("\nNo inference yet: run infer(fit).\n")
+    cat(if (.vcov_singular(f)) "\nNo inference: the Stage-1 information matrix is singular (covariance NA).\n" else
+          "\nNo inference yet: run infer(fit).\n")
   } else {
     im <- x$inference$impact
     tab <- data.frame(estimate = im$est, ci_low = im$ci_low, ci_high = im$ci_high, p = im$p, row.names = im$covariate)

@@ -38,6 +38,12 @@
   which blocks do not depend on the anchor.
 * A `guessing_prior` with alpha = 1 or beta = 1 (allowed, but with its mode at
   0 or 1) no longer stops the fit: the asymptotes start at the prior mean.
+* When the Stage-1 information matrix is singular (typically an estimated
+  lower asymptote at 0 under maximum likelihood or a prior with alpha = 1),
+  `mnlfa_ic()` now returns the fit with its estimates, an `NA` covariance and
+  no bootstrap inference, with a warning, instead of stopping with an error
+  from `solve()`. `print()`, `summary()` and `infer()` say why there is no
+  inference.
 * `ml1_inference()` now uses the replication method and Fay factor in its
   `control`, and rejects `vcov = "model"` for weighted fits, as `mnlfa_ic()`
   and `infer()` do.

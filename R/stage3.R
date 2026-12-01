@@ -261,7 +261,10 @@
   # design-based covariance: "cluster" (CR1) or "replicate" (replicate weights)
   design_type <- if (is.null(fit$vcov_type)) "model" else fit$vcov_type
   use_cluster <- vcov == "auto" && design_type %in% c("cluster", "replicate")
-  varian <- if (use_cluster) fit$vcov else .inv_info(fit$info, .fit_T(fit))
+  varian <- if (use_cluster) fit$vcov else .cov_inverse(fit$info, .fit_T(fit))
+  if (anyNA(varian))
+    stop("No bootstrap inference: the Stage-1 information matrix is singular (see the warning given when the ",
+         "model was fitted).", call. = FALSE)
   vcov_type <- if (use_cluster) design_type else "model"
   wild <- use_cluster && cluster_method == "wild"
   if (wild && vcov_type == "cluster" && is.null(fit$cluster_scores))

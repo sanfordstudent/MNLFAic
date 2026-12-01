@@ -292,3 +292,26 @@ test_that("a guessing prior with its mode at 0 or 1 starts at the prior mean", {
   expect_equal(.guess_start(c(5, 17)), 0.2)
   expect_equal(.guess_start(c(1, 1)), 0.2)
 })
+
+test_that("a singular information matrix gives an NA covariance, not an error", {
+  info <- diag(c(1, 1, 0)); info[3, 3] <- 0
+  expect_true(all(is.na(.cov_inverse(info))))
+  expect_true(.vcov_singular(list(vcov = .cov_inverse(info))))
+  expect_false(.vcov_singular(list(vcov = diag(2))))
+  skip_on_cran()
+  # maximum likelihood with asymptotes running to 0: the fit is returned with
+  # its estimates, a warning, an NA covariance and no inference
+  sim <- simulate_mnlfa_ic(data.frame(g = rep(0:1, 500)), ~ g, slopes = rep(1.3, 10),
+                           intercepts = seq(-1, 1, length.out = 10), impact = 0.3, guessing = 0.15, seed = 8)
+  w <- character(0)
+  fit <- withCallingHandlers(
+    mnlfa_ic(sim$responses, sim$person_data, ~ g, itemtype = "3PL", control = mnlfa_control(guessing_prior = NULL)),
+    warning = function(cond) { w <<- c(w, conditionMessage(cond)); invokeRestart("muffleWarning") })
+  expect_true(any(grepl("information matrix is singular", w)))
+  expect_true(all(is.na(vcov(fit))))
+  expect_null(fit$inference)
+  expect_false(anyNA(coef(fit)))
+  expect_true(any(grepl("singular", utils::capture.output(print(fit)))))
+  expect_error(summary(fit), "information matrix is singular")
+  expect_error(infer(fit), "information matrix is singular")
+})

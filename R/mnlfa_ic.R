@@ -183,7 +183,7 @@ mnlfa_ic <- function(responses, person_data, person, item_data = NULL, item = NU
     warning("The residual DIF of ", paste(colnames(dat)[sz], collapse = ", "), " cannot be estimated: the item ",
             "covariates fit it exactly (e.g., the only item in a category of an item covariate). It is reported ",
             "as NA.", call. = FALSE)
-  if (inference) obj <- .run_stage3(obj)
+  if (inference && !.vcov_singular(fit)) obj <- .run_stage3(obj)   # singular: warned in Stage 1
   obj
 }
 

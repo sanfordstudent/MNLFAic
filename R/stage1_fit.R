@@ -42,6 +42,12 @@
   Tm %*% solve(crossprod(Tm, info %*% Tm), t(Tm))
 }
 
+# The same for covariances reported or used for inference: an NA matrix, not
+# an error, when the information is singular (e.g. an estimated asymptote at
+# 0 under maximum likelihood), so that the fit is still returned.
+.cov_inverse <- function(info, Tm = NULL)
+  tryCatch(.inv_info(info, Tm), error = function(e) matrix(NA_real_, nrow(info), ncol(info)))
+
 # gc: logits of estimated asymptotes (appended; NULL if none).
 .pack_stage1 <- function(beta, eta, a, b, g, gc = NULL) c(beta, eta, a, b, as.vector(t(g[-1, , drop = FALSE])), gc)
 
@@ -331,17 +337,25 @@
               "; standard errors there are unreliable. Consider a prior (guessing_prior) or fixing these values.",
               call. = FALSE)
   }
-  if (!is.null(replicates)) {
+  fit <- if (!is.null(replicates)) {
     fit$replicate <- .replicate_contributions(S[, P, drop = FALSE], replicates - weights, fit$info, .fit_T(fit))
-    return(.set_replicate_vcov(fit, replicate_method, fay))
-  }
-  .add_stage1_vcov(fit, if (is.null(S)) NULL else S[, P, drop = FALSE], cluster)
+    .set_replicate_vcov(fit, replicate_method, fay)
+  } else .add_stage1_vcov(fit, if (is.null(S)) NULL else S[, P, drop = FALSE], cluster)
+  if (.vcov_singular(fit))
+    warning("The Stage-1 information matrix is singular, so the covariance of the estimates is not ",
+            "available (NA): there are no standard errors and no bootstrap inference. This usually means that ",
+            "a parameter is at a boundary, such as an estimated lower asymptote at 0; consider a guessing ",
+            "prior (guessing_prior) or fixing those asymptotes.", call. = FALSE)
+  fit
 }
+
+# TRUE when the Stage-1 covariance could not be computed (singular information).
+.vcov_singular <- function(fit) !is.null(fit$vcov) && anyNA(fit$vcov)
 
 # Attach vcov (and, with a cluster, the CR1 sandwich ingredients) to a fit.
 .add_stage1_vcov <- function(fit, S = NULL, cluster = NULL) {
   Tm <- .fit_T(fit)
-  Vm <- .inv_info(fit$info, Tm); Vm <- (Vm + t(Vm)) / 2
+  Vm <- .cov_inverse(fit$info, Tm); Vm <- (Vm + t(Vm)) / 2
   if (is.null(cluster)) {
     fit$vcov <- Vm; fit$vcov_type <- "model"
     return(fit)
@@ -371,7 +385,7 @@
 # n_replicates (R), n_units (rows of B) and n_paired.
 .replicate_contributions <- function(S, delta, info, Tm = NULL) {
   R <- ncol(delta)
-  Vm <- .inv_info(info, Tm); Vm <- (Vm + t(Vm)) / 2
+  Vm <- .cov_inverse(info, Tm); Vm <- (Vm + t(Vm)) / 2
   d <- t(Vm %*% crossprod(S, delta))
   nrm <- sqrt(colSums(delta^2))
   C <- crossprod(delta)
@@ -409,7 +423,7 @@
 # CR1 sandwich from the information and the cluster score sums.
 .stage1_cluster_vcov <- function(info, cluster_scores, Tm = NULL) {
   G <- nrow(cluster_scores)
-  Vm <- .inv_info(info, Tm)
+  Vm <- .cov_inverse(info, Tm)
   V  <- Vm %*% (G / (G - 1) * crossprod(cluster_scores)) %*% Vm
   (V + t(V)) / 2
 }
@@ -418,6 +432,6 @@
 # type = "model" forces I^{-1}.
 .stage1_vcov <- function(fit, type = c("auto", "model")) {
   type <- match.arg(type)
-  if (type == "model" || is.null(fit$vcov)) { V <- .inv_info(fit$info, .fit_T(fit)); return((V + t(V)) / 2) }
+  if (type == "model" || is.null(fit$vcov)) { V <- .cov_inverse(fit$info, .fit_T(fit)); return((V + t(V)) / 2) }
   fit$vcov
 }

@@ -26,7 +26,7 @@
   } else if (identical(s$vcov_type, "cluster")) {
     s$vcov <- .stage1_cluster_vcov(s$info, s$cluster_scores, .fit_T(s))
   } else {
-    Vm <- .inv_info(s$info, .fit_T(s)); s$vcov <- (Vm + t(Vm)) / 2; s$vcov_type <- "model"
+    Vm <- .cov_inverse(s$info, .fit_T(s)); s$vcov <- (Vm + t(Vm)) / 2; s$vcov_type <- "model"
   }
   s
 }
