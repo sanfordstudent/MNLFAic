@@ -2,12 +2,16 @@
 #
 # Chen et al.'s (2023) Algorithm 2, a parametric bootstrap, with Stage 2
 # replaced by .ml1_itemcov():
-#   1. draw M perturbations Z_m of the anchored Stage-1 parameters from
-#      N(0, V), V = I^{-1} (or the cluster-robust covariance; then a
+#   1. draw M perturbations Z_m of the impact, slopes and DIF in centered
+#      difficulty coordinates phi (below), from N(0, A V A'), A the Jacobian
+#      of phi and V = I^{-1} (or the cluster-robust covariance; then a
 #      multivariate t with G - 1 df by default), or, with
-#      cluster_method = "wild", by the score wild cluster bootstrap
+#      cluster_method = "wild", by mapping the score wild cluster bootstrap
 #      (.wild_cluster_draws()) or its replicate-weight analogue
-#      (.wild_replicate_draws());
+#      (.wild_replicate_draws()) with A. Chen et al. draw the anchored
+#      Stage-1 parameters themselves, which makes the results depend
+#      (slightly) on the anchor; draws = "anchored" keeps that for
+#      reproducing their algorithm;
 #   2. apply Stage 2 to center + Z_m;
 #   3. e_m = G(center + Z_m) - G(center) for every output quantity G;
 #   4. intervals, p-values and SEs from the e_m.
@@ -42,6 +46,97 @@
     out$eps[m, ]      <- as.vector(r$eps)        # column-major: items within covariate
     out$nu_total[m, ] <- as.vector(r$nu_total)
     if (metric == "difficulty") {                # the same on the logit scale, for p-values
+      out$eps_logit[m, ]   <- as.vector(-lam_m * r$eps)
+      out$total_logit[m, ] <- as.vector(-lam_m * r$nu_total)
+    }
+    out$gamma[m, ] <- g_flat
+    out$delta[m, ] <- r$delta
+    out$alpha[m, ] <- r$alpha
+    n_nonunique <- n_nonunique + any(r$nonunique)
+  }
+  out$nonunique_rate <- n_nonunique / M
+  out
+}
+
+# ── Draws in centered difficulty coordinates ───────────────────────────────
+# The anchored Stage-1 parameters (beta, lambda, nu) change nonlinearly with
+# the anchor: nu_j -> nu_j - lambda_j nu_b / lambda_b. On the difficulty scale,
+# d_jc = -nu_jc / lambda_j, a change of anchor is a translation, d -> d - d_b
+# and beta -> beta - d_b, which Stage 2 removes. Centering d over items
+# (and moving beta with it) removes the anchor altogether:
+#   phi = (beta~, lambda, d~),  d~_jc = d_jc - mean_i d_ic,  beta~_c = beta_c - mean_i d_ic,
+# with d~ stored column-major (items within covariate). Draws are made for phi,
+# so the bootstrap is the same, seed for seed, whichever item anchors Stage 1.
+
+# phi from anchored values (nu J x K with the anchor row 0).
+.phi_of <- function(beta, lambda, nu) {
+  d <- -as.matrix(nu) / lambda
+  m <- colMeans(d)
+  c(beta - m, lambda, as.vector(d - rep(1, nrow(d)) %o% m))
+}
+
+.phi_index <- function(J, K) list(beta = 1:K, a = K + (1:J), d = K + J + seq_len(J * K))
+
+# Jacobian of phi with respect to the full Stage-1 parameter vector (D
+# columns, as in .stage1_index(), including any appended asymptotes), at
+# slopes lambda and anchored DIF nu.
+.phi_jacobian <- function(lambda, nu, anchor, D) {
+  J <- length(lambda); K <- ncol(as.matrix(nu))
+  ix <- .stage1_index(J, K)
+  d <- -as.matrix(nu) / lambda
+  B <- matrix(0, J * K, D)                     # rows: d_jc (column-major); d_anchor = 0
+  others <- setdiff(seq_len(J), anchor)
+  for (c in seq_len(K)) for (i in seq_along(others)) {
+    j <- others[i]; r <- (c - 1) * J + j
+    B[r, ix$g[(i - 1) * K + c]] <- -1 / lambda[j]
+    B[r, ix$a[j]] <- -d[j, c] / lambda[j]
+  }
+  avg <- kronecker(diag(K), matrix(1 / J, 1, J))   # K x JK: mean over items per covariate
+  Eb <- matrix(0, K, D); Eb[cbind(seq_len(K), ix$beta)] <- 1
+  Ea <- matrix(0, J, D); Ea[cbind(seq_len(J), ix$a)] <- 1
+  rbind(Eb - avg %*% B, Ea, B - kronecker(diag(K), matrix(1, J, 1)) %*% (avg %*% B))
+}
+
+# Symmetric square root of a covariance of phi, with the K directions removed
+# by the centering (a constant added to one covariate's d~) projected out
+# exactly. The symmetric root depends only on the matrix (not on eigenvector
+# signs), so equal covariances give equal draws.
+.phi_sqrt <- function(V, J, K) {
+  V <- (V + t(V)) / 2
+  e <- eigen(V, symmetric = TRUE)
+  S <- e$vectors %*% (sqrt(pmax(e$values, 0)) * t(e$vectors))
+  P <- diag(K + J + J * K)
+  pd <- .phi_index(J, K)$d
+  P[pd, pd] <- kronecker(diag(K), diag(J) - matrix(1 / J, J, J))
+  P %*% S %*% P
+}
+
+# Apply Stage 2 to every draw phi_center + Z[m, ]. onepl: items whose slopes
+# are tied (the 1PL); their slopes are set exactly equal in each draw, so ties
+# stay ties.
+.stage2_on_phi <- function(Z, phi_center, W, metric, J, K, onepl = NULL) {
+  ip <- .phi_index(J, K)
+  tied <- if (!is.null(onepl) && sum(onepl) > 1) which(onepl) else NULL
+  M <- nrow(Z)
+  out <- NULL
+  n_nonunique <- 0
+  for (m in seq_len(M)) {
+    ph <- phi_center + Z[m, ]
+    lam_m <- ph[ip$a]
+    if (!is.null(tied)) lam_m[tied] <- mean(lam_m[tied])
+    nu_m <- -lam_m * matrix(ph[ip$d], J, K)
+    al_m <- ph[ip$beta]
+    r <- .ml1_itemcov(nu_m, lam_m, al_m, W, metric)
+    g_flat <- unlist(r$gamma, use.names = TRUE)
+    if (is.null(out)) {
+      out <- list(eps = matrix(0, M, J * K), nu_total = matrix(0, M, J * K),
+                  gamma = matrix(0, M, length(g_flat), dimnames = list(NULL, names(g_flat))),
+                  delta = matrix(0, M, K), alpha = matrix(0, M, K))
+      if (metric == "difficulty") out$eps_logit <- out$total_logit <- matrix(0, M, J * K)
+    }
+    out$eps[m, ]      <- as.vector(r$eps)
+    out$nu_total[m, ] <- as.vector(r$nu_total)
+    if (metric == "difficulty") {
       out$eps_logit[m, ]   <- as.vector(-lam_m * r$eps)
       out$total_logit[m, ] <- as.vector(-lam_m * r$nu_total)
     }
@@ -146,7 +241,9 @@
                                    ci_shape_effects = c("symmetric", "equal"),
                                    ci_shape_dif = c("symmetric", "equal"),
                                    N = NULL, keep_draws = FALSE, vcov = c("auto", "model"),
-                                   cluster_t = TRUE, cluster_method = c("sandwich", "wild")) {
+                                   cluster_t = TRUE, cluster_method = c("sandwich", "wild"),
+                                   draws = c("centered", "anchored")) {
+  draws <- match.arg(draws)
   vcov <- match.arg(vcov)
   cluster_method <- match.arg(cluster_method)
   metric <- match.arg(metric)
@@ -172,17 +269,31 @@
   est <- .ml1_itemcov(fit$gamma.mat, fit$alpha.vec, fit$beta, W, metric)
 
   draw_df <- NA
+  centered <- draws == "centered"
+  if (centered) {
+    A <- .phi_jacobian(fit$alpha.vec, fit$gamma.mat, anchor, nrow(varian))
+    onepl <- fit$onepl
+  }
   noise <- .with_seed(seed, {
     # (the expression is evaluated in this function's frame: no return() here)
     nz <- if (wild && vcov_type == "cluster") .wild_cluster_draws(fit$cluster_scores, fit$info, M, Tm = .fit_T(fit)) else
       if (wild) .wild_replicate_draws(fit$replicate$B, fit$rep_scale, M) else
-      MASS::mvrnorm(n = M, mu = rep(0, nrow(varian)), Sigma = varian)
+      if (centered) {
+        S <- .phi_sqrt(A %*% varian %*% t(A), J, K)
+        matrix(stats::rnorm(M * nrow(S)), M, nrow(S)) %*% S
+      } else MASS::mvrnorm(n = M, mu = rep(0, nrow(varian)), Sigma = varian)
     if (use_cluster && cluster_t && !wild) {              # multivariate t (after the normals)
       draw_df <- t_df
       nz <- nz / sqrt(stats::rchisq(M, draw_df) / draw_df)
     }
     nz
   })
+  # Z: the draws Stage 2 uses (phi coordinates, or anchored for "anchored");
+  # noise: Stage-1 coordinates, for the wild-bootstrap tables below
+  Z <- if (centered && wild) noise %*% t(A) else noise
+  on_draws <- function(Zs, nu_center, alpha_center)
+    if (centered) .stage2_on_phi(Zs, .phi_of(alpha_center, fit$alpha.vec, nu_center), W, metric, J, K, onepl) else
+      .stage2_on_draws(Zs, nu_center, fit$alpha.vec, alpha_center, W, metric, J, K, anchor)
 
   # ── center ──────────────────────────────────────────────────────────────
   nu_c <- fit$gamma.mat; alpha_c <- fit$beta
@@ -190,8 +301,7 @@
   if (center == "null") {
     nu_c <- matrix(0, J, K)
   } else if (center == "threshold") {
-    pilot <- .stage2_on_draws(noise[seq_len(min(n_pilot, M)), , drop = FALSE],
-                              fit$gamma.mat, fit$alpha.vec, fit$beta, W, metric, J, K, anchor)
+    pilot <- on_draws(Z[seq_len(min(n_pilot, M)), , drop = FALSE], fit$gamma.mat, fit$beta)
     eps_hat <- as.vector(est$eps)
     e_pilot <- pilot$eps - rep(1, nrow(pilot$eps)) %o% eps_hat
     se_eps  <- apply(e_pilot, 2, stats::sd)
@@ -222,7 +332,7 @@
   }
 
   # ── draws ───────────────────────────────────────────────────────────────
-  d <- .stage2_on_draws(noise, nu_c, fit$alpha.vec, alpha_c, W, metric, J, K, anchor)
+  d <- on_draws(Z, nu_c, alpha_c)
   dev <- function(draws, at) draws - rep(1, M) %o% at
   e_eps   <- dev(d$eps, as.vector(g_center$eps))
   e_nu    <- dev(d$nu_total, as.vector(g_center$nu_total))
@@ -325,7 +435,7 @@
     # cells the threshold centering kept off the fitted plane (J x K logical;
     # NULL for other centers)
     off_plane = if (center == "threshold") matrix(!small, J, K, dimnames = list(NULL, cov_names)) else NULL,
-    settings = list(center = center, metric = metric, M = M, sig = sig, seed = seed,
+    settings = list(center = center, metric = metric, M = M, sig = sig, seed = seed, draws = draws,
                     threshold_z = if (center == "threshold") threshold_z else NA,
                     threshold_value = z_thr,
                     ci_shape_effects = ci_shape_effects, ci_shape_dif = ci_shape_dif,
@@ -337,6 +447,6 @@
                     n_units = n_units, t_df = if (use_cluster) t_df else NA,
                     replicate_method = if (vcov_type == "replicate") fit$rep_method else NA))
   if (keep_draws) out$draws <- list(e_eps = e_eps, e_nu = e_nu, e_gamma = e_gamma,
-                                    e_alpha = e_alpha, noise = noise)
+                                    e_alpha = e_alpha, noise = Z)
   out
 }

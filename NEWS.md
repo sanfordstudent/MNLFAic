@@ -1,5 +1,15 @@
 # MNLFAic (development version)
 
+* Stage-3 results no longer depend on the Stage-1 anchor. The bootstrap drew
+  the anchored Stage-1 parameters (slope-intercept form), in which a change of
+  anchor is nonlinear, so draws made with different anchors were not
+  equivalent; residual-DIF standard errors could differ by several percent,
+  enough to change a flag. The draws are now made for the impact, slopes and
+  difficulty DIF centered over items, where the anchor does not appear: the
+  same seed gives the same results for any anchor, and the draws use the
+  symmetric square root of their covariance. Stage-3 results therefore differ
+  from earlier versions for a given seed. Stages 1 and 2 are unchanged.
+
 * New `itemtype` argument of `mnlfa_ic()` (and `mnlfa_fit()`): `"2PL"`
   (default), `"1PL"` (one slope shared by all items and estimated; the latent
   metric is unchanged), or one entry per item, in which case the 1PL items

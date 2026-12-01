@@ -3,6 +3,26 @@
 # parameters and their SEs, and every Stage-2 result must agree with an
 # anchor-1 fit whenever both reach the optimum.
 
+# Stage-3 results from two anchors agree (up to the Stage-1 convergence
+# tolerance). Residuals that are zero by construction are compared by their
+# estimates only.
+expect_anchor_free <- function(i1, i2, tol = 1e-3) {
+  cols <- c("est", "se", "ci_low", "ci_high", "p")
+  for (tab in c("impact", "gamma", "category_effects"))
+    if (!is.null(i1[[tab]])) expect_equal(i1[[tab]][, cols], i2[[tab]][, cols], tolerance = tol)
+  for (tab in c("residual", "total")) {
+    a <- i1[[tab]]; b <- i2[[tab]]
+    expect_equal(a$est, b$est, tolerance = tol)
+    expect_equal(a$se, b$se, tolerance = tol)
+    expect_equal(a$ci_low, b$ci_low, tolerance = tol)
+    # p-values: draws in which a cell's residual is exactly 0 tie with the
+    # estimate, and `>` decides such ties by round-off
+    nz <- abs(a$est) > 1e-8
+    expect_lt(max(abs(a$p[nz] - b$p[nz])), 0.05)
+  }
+  expect_identical(i1$residual$flag, i2$residual$flag)
+}
+
 anchor_setup <- function() {
   set.seed(51)
   J <- 25; K <- 2; N <- 2000
@@ -61,8 +81,50 @@ test_that("anchor 1 vs. automatic anchor: same optimum, same invariant quantitie
   expect_equal(p1$alpha, pa$alpha, tolerance = 1e-4)
   expect_equal(unlist(p1$gamma), unlist(pa$gamma), tolerance = 1e-4)
   expect_equal(p1$eps, pa$eps, tolerance = 1e-4)
-  i1 <- .dif_inference_itemcov(f1, s$des$W, s$des, M = 3000, seed = 9)
-  ia <- .dif_inference_itemcov(fa, s$des$W, s$des, M = 3000, seed = 9)
-  r <- c(ia$impact$se / i1$impact$se, ia$category_effects$se / i1$category_effects$se)
-  expect_true(all(abs(r - 1) < 0.05))
+  # Stage 3: the draws are made in centered difficulty coordinates, so the same
+  # seed gives the same results for both anchors (up to the Stage-1
+  # convergence tolerance), for every centering and both forms.
+  for (args in list(list(), list(center = "estimate"), list(center = "null"), list(metric = "logit"))) {
+    i1 <- do.call(.dif_inference_itemcov, c(list(f1, s$des$W, s$des, M = 2000, seed = 9), args))
+    ia <- do.call(.dif_inference_itemcov, c(list(fa, s$des$W, s$des, M = 2000, seed = 9), args))
+    expect_anchor_free(i1, ia)
+  }
+})
+
+test_that("centered difficulty coordinates: Jacobian, square root, wild draws", {
+  set.seed(61)
+  J <- 8; K <- 2; D <- 2 * K + 2 * J + (J - 1) * K
+  lam <- stats::runif(J, 0.5, 2); nu <- matrix(stats::rnorm(J * K), J, K); nu[3, ] <- 0
+  beta <- c(0.2, -0.1)
+  p0 <- c(beta, c(0, 0), lam, stats::rnorm(J), as.vector(t(nu[-3, ])))   # anchor 3: the other items' DIF, row-major
+  phi_fun <- function(p) {
+    ix <- .stage1_index(J, K)
+    g <- matrix(0, J, K); g[setdiff(1:J, 3), ] <- matrix(p[ix$g], J - 1, K, byrow = TRUE)
+    .phi_of(p[ix$beta], p[ix$a], g)
+  }
+  A <- .phi_jacobian(lam, nu, 3, D)
+  Afd <- sapply(seq_len(D), function(k) { e <- numeric(D); e[k] <- 1e-6; (phi_fun(p0 + e) - phi_fun(p0 - e)) / 2e-6 })
+  expect_lt(max(abs(A - Afd)), 1e-7)
+  # centered DIF sums to zero over items; beta~ + mean shift is beta
+  ph <- .phi_of(beta, lam, nu); ip <- .phi_index(J, K)
+  expect_lt(max(abs(colSums(matrix(ph[ip$d], J, K)))), 1e-12)
+  # symmetric square root: S S = P V P, S symmetric, and the centered directions get no noise
+  B <- matrix(stats::rnorm(D * D), D); V <- A %*% crossprod(B) %*% t(A)
+  S <- .phi_sqrt(V, J, K)
+  expect_equal(S, t(S), tolerance = 1e-12)
+  expect_equal(S %*% S, V, tolerance = 1e-8)
+  expect_lt(max(abs(colSums(matrix((matrix(stats::rnorm(5 * nrow(S)), 5) %*% S)[1, ip$d], J, K)))), 1e-10)
+})
+
+test_that("the cluster-robust and wild cluster bootstraps are anchor-free too", {
+  skip_on_cran()
+  s <- anchor_setup()
+  cl <- rep(seq_len(100), each = nrow(s$x) / 100)
+  f1 <- suppressWarnings(.fit_stage1(s$sim$dat, s$x, s$st, anchor = 1, cluster = cl))
+  f9 <- suppressWarnings(.fit_stage1(s$sim$dat, s$x, s$st, anchor = 9, cluster = cl))
+  for (cm in c("wild", "sandwich")) {
+    i1 <- .dif_inference_itemcov(f1, s$des$W, s$des, M = 1000, seed = 3, cluster_method = cm)
+    i9 <- .dif_inference_itemcov(f9, s$des$W, s$des, M = 1000, seed = 3, cluster_method = cm)
+    expect_anchor_free(i1, i9)
+  }
 })

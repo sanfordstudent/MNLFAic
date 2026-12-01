@@ -14,6 +14,7 @@ baseline_design <- function(J) {
 }
 
 test_that("null centering without item covariates reproduces Chen et al.'s inference exactly", {
+  # Chen et al. draw the anchored Stage-1 parameters: draws = "anchored".
   # The reference p-values and intervals come from bootstrap draws made on
   # Windows. MASS::mvrnorm() draws through an eigendecomposition whose result
   # depends on the linear-algebra library, so these values are reproducible
@@ -21,7 +22,8 @@ test_that("null centering without item covariates reproduces Chen et al.'s infer
   skip_on_cran()
   b <- baseline_fit(); ic <- b$fx$inference_call; o <- b$fx$inference
   inf0 <- .dif_inference_itemcov(b$fit, W = NULL, center = "null", metric = "logit",
-                                 M = ic$M, sig = ic$sig, seed = ic$seed, ci_shape_dif = "equal")
+                                 M = ic$M, sig = ic$sig, seed = ic$seed, ci_shape_dif = "equal",
+                                 draws = "anchored")
   expect_equal(inf0$residual$est, as.vector(o$gamma_ml1), tolerance = 1e-12)
   expect_equal(inf0$impact$est, o$beta_ml1, tolerance = 1e-12)
   expect_equal(inf0$residual$p, as.vector(o$p_values), tolerance = 1e-12)

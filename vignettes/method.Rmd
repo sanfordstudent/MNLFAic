@@ -108,6 +108,11 @@ given by Chen et al. (2023). This means that:
    intercept moves impact to its identified value.
 3. **Stage 3: inference.** A parametric bootstrap draws Stage-1 estimates from
    their estimated sampling distribution and passes each draw through Stage 2.
+   The draws are made for the impact, the slopes and the difficulty DIF, with
+   the DIF centered over items. A change of bookkeeping item only shifts the
+   difficulty DIF of every item by the same amount, which the centering
+   removes, so the draws, and every result, are the same whichever item was
+   used for bookkeeping.
    Because Stage 2 is not a smooth function near the truth (items with no
    residual DIF sit exactly on the fitted plane), the draws are centered at a
    modified estimate in which residual DIF smaller than a threshold
