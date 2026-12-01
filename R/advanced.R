@@ -68,7 +68,8 @@
 #'   (residual DIF), `nu_total` (total DIF), `delta` (the amount added to
 #'   impact, and to every item's difficulty DIF, to move from the bookkeeping
 #'   solution to the identified one), `nonunique` (per person covariate,
-#'   whether the weighted median regression had more than one solution) and
+#'   whether the weighted median regression had more than one solution, as
+#'   with tied slopes; the midpoint of the solutions is then used) and
 #'   `metric` (the internal name of the form: `"difficulty"`, or `"logit"` for
 #'   `form = "slope-intercept"`). `gamma`, `eps` and `nu_total` are in the
 #'   units of `form` (difficulty units by default), although `dif` is on the

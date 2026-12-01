@@ -117,7 +117,8 @@ and their seed.}
 (residual DIF), \code{nu_total} (total DIF), \code{delta} (the amount added to
 impact, and to every item's difficulty DIF, to move from the bookkeeping
 solution to the identified one), \code{nonunique} (per person covariate,
-whether the weighted median regression had more than one solution) and
+whether the weighted median regression had more than one solution, as
+with tied slopes; the midpoint of the solutions is then used) and
 \code{metric} (the internal name of the form: \code{"difficulty"}, or \code{"logit"} for
 \code{form = "slope-intercept"}). \code{gamma}, \code{eps} and \code{nu_total} are in the
 units of \code{form} (difficulty units by default), although \code{dif} is on the

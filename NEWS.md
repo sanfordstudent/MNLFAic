@@ -9,6 +9,15 @@
   same seed gives the same results for any anchor, and the draws use the
   symmetric square root of their covariance. Stage-3 results therefore differ
   from earlier versions for a given seed. Stages 1 and 2 are unchanged.
+* When Stage 2 has more than one solution, as with tied slopes (a 1PL with an
+  even number of items, for example), it now uses the midpoint of the set of
+  solutions: the average of the quantile-regression solutions just below and
+  just above the median. Previously the solver returned one end of the set,
+  which one depending on the Stage-1 anchor. Fits with a unique Stage-2
+  solution are unchanged. `print()` and `summary()` note a tie. In the
+  slope-intercept form, whose Stage-2 design has unweighted columns for
+  categorical item covariates, ties also occur in some bootstrap draws with
+  2PL items.
 
 * New `itemtype` argument of `mnlfa_ic()` (and `mnlfa_fit()`): `"2PL"`
   (default), `"1PL"` (one slope shared by all items and estimated; the latent

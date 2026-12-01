@@ -136,6 +136,19 @@
     paste0("item types: ", paste(n_t, lab[names(n_t)], collapse = ", "))
 }
 
+# Person covariates whose Stage-2 solution was not unique (tied slopes, as in
+# the 1PL); the midpoint of the set of solutions is used (.lad_fit()).
+.stage2_ties <- function(object) {
+  nu <- object$stage2$nonunique
+  if (is.null(nu) || !any(nu)) NULL else names(nu)[nu]
+}
+
+.print_stage2_ties <- function(ties) {
+  if (length(ties) > 0)
+    cat("Note: the Stage-2 solution was not unique for ", paste(ties, collapse = ", "),
+        " (tied slopes); the midpoint of the set of solutions is used.\n", sep = "")
+}
+
 #' @export
 print.mnlfa_ic <- function(x, digits = 3, ...) {
   d <- x$data; f <- x$stage1
@@ -152,6 +165,7 @@ print.mnlfa_ic <- function(x, digits = 3, ...) {
               if (f$convergence$converged) "converged" else "DID NOT CONVERGE",
               f$convergence$newton_iterations, f$convergence$em_fallbacks,
               if (.vcov_used(x) != "model") paste0("; ", .cluster_label(x)) else ""))
+  .print_stage2_ties(.stage2_ties(x))
   cat("\nImpact on the latent mean (latent SD per unit):\n")
   if (is.null(x$inference)) {
     print(round(x$stage2$alpha, digits))
@@ -204,7 +218,7 @@ summary.mnlfa_ic <- function(object, ...) {
                  cluster_label = .cluster_label(object),
                  impact = sel(inf$impact, cols), variance = .variance_table(object),
                  effects = sel(effects, cols), joint = inf$joint, category_impact = sel(inf$impact_by_category, cols),
-                 flagged = flagged, itemtype_label = .itemtype_label(object),
+                 flagged = flagged, itemtype_label = .itemtype_label(object), stage2_ties = .stage2_ties(object),
                  guessing = if (any(object$coding$itemtype == "3PL")) .guess_table(object) else NULL),
             class = "summary.mnlfa_ic")
 }
@@ -218,6 +232,7 @@ print.summary.mnlfa_ic <- function(x, digits = 3, ...) {
               if (!identical(x$vcov_type, "model")) paste0("; ", x$cluster_label) else ""))
   if (!is.null(x$itemtype_label)) cat(toupper(substr(x$itemtype_label, 1, 1)), substring(x$itemtype_label, 2), "\n", sep = "")
   if (!x$convergence$converged) cat("WARNING: Stage 1 did not converge (", x$convergence$stop_reason, ").\n", sep = "")
+  .print_stage2_ties(x$stage2_ties)
   cat("\nImpact on the latent mean (latent SD per unit of the covariate):\n"); print(rnd(x$impact), row.names = FALSE)
   cat(sprintf("\nImpact on the latent log-variance (%s):\n", if (identical(x$cluster_method, "wild")) "bootstrap" else "Wald"))
   print(rnd(x$variance), row.names = FALSE)

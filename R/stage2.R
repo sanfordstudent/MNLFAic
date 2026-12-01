@@ -51,6 +51,13 @@
 # records whether quantreg flagged the solution as possibly nonunique.
 # Guard: an all-zero response has the exact solution 0; the simplex solver can
 # cycle forever on it, so it is not called.
+# Ties: a nonunique solution means that tau = 0.5 is a breakpoint of the
+# quantile-regression process, and the solver returns one end of the set of
+# solutions, which one depending on the data's position (e.g. on the Stage-1
+# anchor). The solutions just below and just above 0.5 are unique, both are
+# LAD solutions at 0.5, and both move with a shift of y along X; their
+# average does too. Without item covariates it is the midpoint of the
+# weighted-median interval. Unique solutions are not touched.
 .lad_fit <- function(X, y) {
   if (all(y == 0)) {
     coef <- stats::setNames(numeric(ncol(X)), colnames(X))
@@ -67,8 +74,26 @@
     }
   )
   coef <- fit$coefficients
+  if (nonunique) {
+    mid <- .lad_midpoint(X, y)
+    if (!is.null(mid)) coef <- mid
+  }
   names(coef) <- colnames(X)
   list(coef = coef, resid = as.vector(y - X %*% coef), nonunique = nonunique)
+}
+
+# Average of the quantile-regression solutions on either side of tau = 0.5,
+# from the exact process (rq.fit.br with tau outside (0, 1) returns every
+# breakpoint and the solution that holds from it to the next). NULL when 0.5
+# is not a breakpoint after all.
+.lad_midpoint <- function(X, y) {
+  colnames(X) <- paste0("x", seq_len(ncol(X)))        # rq.fit.br names the rows of sol from them
+  sol <- suppressWarnings(quantreg::rq.fit.br(X, y, tau = -1)$sol)   # the tie is why we are here
+  tau <- sol[1, ]
+  k <- which.min(abs(tau - 0.5))
+  if (abs(tau[k] - 0.5) > 1e-8 || k == 1) return(NULL)
+  b <- sol[-(1:3), , drop = FALSE]
+  (b[, k - 1] + b[, k]) / 2
 }
 
 # nu_hat     : J x C anchored Stage-1 DIF estimates (logits)

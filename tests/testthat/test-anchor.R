@@ -128,3 +128,47 @@ test_that("the cluster-robust and wild cluster bootstraps are anchor-free too", 
     expect_anchor_free(i1, i9)
   }
 })
+
+test_that("tied slopes: Stage 2 takes the midpoint of the solutions, whatever the anchor", {
+  set.seed(71)
+  J <- 10; K <- 2
+  lam <- rep(1.3, J)
+  d <- matrix(stats::rnorm(J * K), J, K); beta <- c(0.2, -0.3)
+  anchored <- function(a) list(nu = -lam * (d - rep(1, J) %o% d[a, ]), beta = beta - d[a, ])
+  W <- cbind(a = rep(c(0, 1), 5), b = rep(c(0, 0, 1, 1, 0), 2))
+  for (Wx in list(NULL, W)) {
+    r <- lapply(c(1, 4, 7), function(a) { s <- anchored(a); .ml1_itemcov(s$nu, lam, s$beta, Wx) })
+    expect_true(all(r[[1]]$nonunique))
+    for (k in 2:3) {
+      expect_equal(r[[k]]$alpha, r[[1]]$alpha, tolerance = 1e-10)
+      expect_equal(r[[k]]$eps, r[[1]]$eps, tolerance = 1e-10)
+      expect_equal(unlist(r[[k]]$gamma), unlist(r[[1]]$gamma), tolerance = 1e-10)
+    }
+    if (is.null(Wx)) {        # the midpoint of the two middle difficulty DIF values
+      mid <- apply(d, 2, function(v) mean(sort(v)[J / 2 + 0:1]))
+      expect_equal(unname(r[[1]]$alpha), beta - mid, tolerance = 1e-10)
+    } else {                  # an LAD solution
+      s <- anchored(1); X <- cbind(lam, lam * W)
+      for (c in 1:K) {
+        b <- c(r[[1]]$delta[c], -r[[1]]$gamma[[c]])          # difficulty metric reports -gamma
+        b_rq <- suppressWarnings(quantreg::rq.fit(X, s$nu[, c], tau = 0.5))$coefficients
+        expect_equal(sum(abs(s$nu[, c] - X %*% b)), sum(abs(s$nu[, c] - X %*% b_rq)), tolerance = 1e-10)
+      }
+    }
+  }
+})
+
+test_that("1PL: Stage 2 and Stage 3 are anchor-free, with a note on the tie", {
+  skip_on_cran()
+  sim <- simulate_mnlfa_ic(data.frame(g = rep(0:1, 400), z = stats::rnorm(800)), ~ g + z,
+                           slopes = rep(1.2, 12), intercepts = seq(-1, 1, length.out = 12),
+                           impact = c(0.3, 0.2), residual_dif = cbind(c(0.6, rep(0, 11)), 0), seed = 72)
+  fits <- lapply(c(1, 6), function(a)
+    mnlfa_ic(sim$responses, sim$person_data, ~ g + z, itemtype = "1PL",
+             control = mnlfa_control(anchor = a, M = 500, n_pilot = 200, seed = 1)))
+  expect_true(all(fits[[1]]$stage2$nonunique))
+  expect_equal(fits[[1]]$stage2$alpha, fits[[2]]$stage2$alpha, tolerance = 1e-4)
+  expect_anchor_free(fits[[1]]$inference, fits[[2]]$inference)
+  out <- utils::capture.output(summary(fits[[1]]))
+  expect_true(any(grepl("Stage-2 solution was not unique for g, z", out, fixed = TRUE)))
+})
