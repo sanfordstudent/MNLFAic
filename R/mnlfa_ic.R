@@ -198,12 +198,21 @@ mnlfa_ic <- function(responses, person_data, person, item_data = NULL, item = NU
   .ml1_itemcov(f$gamma.mat, f$alpha.vec, f$beta, .W_of(object), .form_metric(object$control$form))
 }
 
+# Stage-1 fit as Stage 3 needs it under the control settings: the replicate
+# covariance with the current replication method and Fay factor, and no
+# model-based covariance with sampling weights. Shared by mnlfa_ic(), infer()
+# and ml1_inference().
+.prepare_stage3_fit <- function(fit, ctl, weighted) {
+  if (identical(fit$vcov_type, "replicate"))       # replication constant may have changed
+    fit <- .set_replicate_vcov(fit, ctl$replicate_method, ctl$fay)
+  if (weighted && ctl$vcov == "model")
+    stop("The model-based covariance is not valid with sampling weights; use vcov = \"auto\".", call. = FALSE)
+  fit
+}
+
 .run_stage3 <- function(object) {
   ctl <- object$control; t0 <- proc.time()[3]
-  if (identical(object$stage1$vcov_type, "replicate"))       # replication constant may have changed
-    object$stage1 <- .set_replicate_vcov(object$stage1, ctl$replicate_method, ctl$fay)
-  if (!is.null(object$data$weights) && ctl$vcov == "model")
-    stop("The model-based covariance is not valid with sampling weights; use vcov = \"auto\".", call. = FALSE)
+  object$stage1 <- .prepare_stage3_fit(object$stage1, ctl, !is.null(object$data$weights))
   if (ctl$verbose) message("Stage 3: ", ctl$M, " bootstrap draws")
   object$inference <- .dif_inference_itemcov(
     object$stage1, W = .W_of(object), design = object$coding$design, metric = .form_metric(ctl$form),

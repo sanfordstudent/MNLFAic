@@ -32,6 +32,15 @@
   estimated. `mnlfa_ic()` now warns, and its residual DIF is reported as `NA`
   and left out of the Benjamini-Hochberg adjustment (previously an estimate of
   0 with a meaningless p-value).
+* `vcov()` labels the anchored Stage-1 impact and DIF parameters
+  `stage1_impact:` and `stage1_dif:` (previously `impact:` and `dif:`), since
+  they are not the reported impact and DIF, and now has a help page saying
+  which blocks do not depend on the anchor.
+* A `guessing_prior` with alpha = 1 or beta = 1 (allowed, but with its mode at
+  0 or 1) no longer stops the fit: the asymptotes start at the prior mean.
+* `ml1_inference()` now uses the replication method and Fay factor in its
+  `control`, and rejects `vcov = "model"` for weighted fits, as `mnlfa_ic()`
+  and `infer()` do.
 
 * New `itemtype` argument of `mnlfa_ic()` (and `mnlfa_fit()`): `"2PL"`
   (default), `"1PL"` (one slope shared by all items and estimated; the latent

@@ -120,6 +120,11 @@ test_that("Stage 3 with replicate weights: sandwich and wild draws, method chang
   s2 <- .restore_stage1_fit(.compact_stage1_fit(fr))
   expect_equal(s2$vcov, fr$vcov, tolerance = 1e-10)
   expect_identical(s2$t_df, fr$t_df)
+  # ml1_inference() follows its control: replication method, and no model-based covariance with weights
+  ctl <- mnlfa_control(M = 500, n_pilot = 200, seed = 3, replicate_method = "JK2-half")
+  expect_equal(ml1_inference(fr, control = ctl)$impact,
+               .dif_inference_itemcov(fh, M = 500, n_pilot = 200, seed = 3)$impact)
+  expect_error(ml1_inference(fr, control = mnlfa_control(M = 50, vcov = "model")), "not valid with sampling weights")
 })
 
 test_that("ilsa_replicates(): JK2 and JK2-half construction", {

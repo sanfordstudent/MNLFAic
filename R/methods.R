@@ -377,14 +377,31 @@ confint.mnlfa_ic <- function(object, parm = c("mean", "variance", "effects", "re
   out
 }
 
+#' Covariance of the Stage-1 estimates
+#'
+#' The covariance of the Stage-1 parameters that the inference uses
+#' (model-based, cluster-robust or replicate-weight).
+#'
+#' Stage 1 fixes the DIF of one item (the anchor) at 0 for bookkeeping, so its
+#' impact and DIF parameters, labeled `stage1_impact:` and `stage1_dif:`
+#' (logits, relative to the anchor; the anchor has no row), are not the
+#' reported impact and DIF. Their uncertainty comes from the bootstrap: see
+#' [confint()] and [dif_table()]. The blocks for the log-variance
+#' (`logvar:`), the slopes (`slope:`), the intercepts (`intercept:`) and the
+#' logits of estimated lower asymptotes (`logit_guessing:`) do not depend on
+#' the anchor.
+#'
+#' @param object An `mnlfa_ic` fit.
+#' @param ... Unused.
+#' @return A named covariance matrix.
 #' @export
 vcov.mnlfa_ic <- function(object, ...) {
   f <- object$stage1; d <- object$data
   V <- .stage1_vcov(f, if (.vcov_used(object) != "model") "auto" else "model")
   others <- setdiff(seq_len(d$J), f$anchor)
-  nm <- c(paste0("impact:", d$covariates), paste0("logvar:", d$covariates), paste0("slope:", d$items),
+  nm <- c(paste0("stage1_impact:", d$covariates), paste0("logvar:", d$covariates), paste0("slope:", d$items),
           paste0("intercept:", d$items),
-          as.vector(t(outer(d$items[others], d$covariates, function(i, c) paste0("dif:", i, ":", c)))),
+          as.vector(t(outer(d$items[others], d$covariates, function(i, c) paste0("stage1_dif:", i, ":", c)))),
           if (!is.null(f$guess_est)) paste0("logit_guessing:", d$items[f$guess_est]))
   dimnames(V) <- list(nm, nm)
   V

@@ -132,6 +132,7 @@ ml1_transform <- function(dif, slopes, impact = NULL, W = NULL, form = c("diffic
 #' @rdname stage-functions
 #' @export
 ml1_inference <- function(fit, W = NULL, design = NULL, control = mnlfa_control()) {
+  fit <- .prepare_stage3_fit(fit, control, !is.null(fit$weights))
   .dif_inference_itemcov(fit, W = W, design = design, metric = .form_metric(control$form),
                          center = control$center, M = control$M, sig = 1 - control$level, seed = control$seed,
                          threshold_z = control$threshold, n_pilot = min(control$n_pilot, control$M), fdr = control$fdr,

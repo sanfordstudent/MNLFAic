@@ -98,9 +98,11 @@
 }
 
 # Start value of estimated asymptotes: the prior mode, or 0.2 without a prior
-# (or with a flat one).
+# (or with a flat one). A prior with alpha = 1 or beta = 1 has its mode at 0
+# or 1, outside the parameter space; it starts at the prior mean instead.
 .guess_start <- function(prior) {
   if (is.null(prior) || sum(prior) <= 2) return(0.2)
+  if (any(prior == 1)) return(prior[1] / sum(prior))
   (prior[1] - 1) / (sum(prior) - 2)
 }
 

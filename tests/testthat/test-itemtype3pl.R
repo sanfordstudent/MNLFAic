@@ -285,3 +285,10 @@ test_that("simulate_mnlfa_ic(guessing =) generates 3PL data", {
   expect_error(do.call(simulate_mnlfa_ic, c(args, list(guessing = c(0.2, 0.2)))), "length 1 or 6")
   expect_error(do.call(simulate_mnlfa_ic, c(args, list(guessing = 1))), "[0, 1)", fixed = TRUE)
 })
+
+test_that("a guessing prior with its mode at 0 or 1 starts at the prior mean", {
+  expect_equal(.guess_start(c(1, 5)), 1 / 6)
+  expect_equal(.guess_start(c(5, 1)), 5 / 6)
+  expect_equal(.guess_start(c(5, 17)), 0.2)
+  expect_equal(.guess_start(c(1, 1)), 0.2)
+})
