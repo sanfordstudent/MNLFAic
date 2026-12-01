@@ -4,8 +4,8 @@
 # anchor-1 fit whenever both reach the optimum.
 
 # Stage-3 results from two anchors agree (up to the Stage-1 convergence
-# tolerance). Residuals that are zero by construction are compared by their
-# estimates only.
+# tolerance, which also leaves a draw or two on the other side of a p-value
+# comparison).
 expect_anchor_free <- function(i1, i2, tol = 1e-3) {
   cols <- c("est", "se", "ci_low", "ci_high", "p")
   for (tab in c("impact", "gamma", "category_effects"))
@@ -15,10 +15,7 @@ expect_anchor_free <- function(i1, i2, tol = 1e-3) {
     expect_equal(a$est, b$est, tolerance = tol)
     expect_equal(a$se, b$se, tolerance = tol)
     expect_equal(a$ci_low, b$ci_low, tolerance = tol)
-    # p-values: draws in which a cell's residual is exactly 0 tie with the
-    # estimate, and `>` decides such ties by round-off
-    nz <- abs(a$est) > 1e-8
-    expect_lt(max(abs(a$p[nz] - b$p[nz])), 0.05)
+    expect_lt(max(abs(a$p - b$p), na.rm = TRUE), 0.005)
   }
   expect_identical(i1$residual$flag, i2$residual$flag)
 }

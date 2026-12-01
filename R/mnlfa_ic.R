@@ -178,9 +178,18 @@ mnlfa_ic <- function(responses, person_data, person, item_data = NULL, item = NU
     stage1 = fit, stage2 = NULL, inference = NULL, control = control,
     timing = c(stage1 = unname(t1 - t0))), class = "mnlfa_ic")
   obj$stage2 <- .run_stage2(obj)
+  sz <- rowSums(.structural_zero_of(obj)) > 0
+  if (any(sz))
+    warning("The residual DIF of ", paste(colnames(dat)[sz], collapse = ", "), " cannot be estimated: the item ",
+            "covariates fit it exactly (e.g., the only item in a category of an item covariate). It is reported ",
+            "as NA.", call. = FALSE)
   if (inference) obj <- .run_stage3(obj)
   obj
 }
+
+# Residual-DIF cells that are zero by construction (J x K; .structural_zero()).
+.structural_zero_of <- function(object)
+  .structural_zero(object$stage1$alpha.vec, .W_of(object), object$data$K, .form_metric(object$control$form))
 
 .W_of <- function(object) if (is.null(object$coding$design)) NULL else object$coding$design$W
 

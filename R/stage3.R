@@ -22,7 +22,9 @@
 # center = "estimate": the estimates (Chen et al.'s paper).
 # center = "null": DIF centered at zero for every item (Chen et al.'s code).
 # Interval rule: est - (upper, lower) quantiles of e for "estimate"/"threshold";
-# est + (lower, upper) for "null". p-value: mean(|e| > |est|).
+# est + (lower, upper) for "null". p-value: mean(|e| >= |est|): a draw exactly
+# as extreme counts, e.g. one in which a residual is exactly 0 (Stage 2 sets
+# residuals on the fitted plane to exactly 0), so an estimate of 0 has p = 1.
 
 # Apply Stage 2 to every draw. Returns a list of M-row matrices.
 .stage2_on_draws <- function(noise, nu_center, lambda_center, alpha_center, W, metric, J, K, anchor = 1) {
@@ -163,7 +165,7 @@
     ci_eq_high  = if (ci_rule == "null") est + hi else est - lo,
     ci_sym_low  = est - qa,
     ci_sym_high = est + qa,
-    p       = colMeans(abs(e) > rep(1, nrow(e)) %o% abs(est)))
+    p       = colMeans(abs(e) >= rep(1, nrow(e)) %o% (abs(est) * (1 - 1e-12))))
   out$ci_low  <- if (shape == "equal") out$ci_eq_low  else out$ci_sym_low
   out$ci_high <- if (shape == "equal") out$ci_eq_high else out$ci_sym_high
   out
@@ -346,8 +348,8 @@
   # the small p-values BH relies on).
   lam_cell <- rep(fit$alpha.vec, K)
   p_logit <- function(draws_logit, center_vals, est_vals)
-    colMeans(abs(dev(draws_logit, -lam_cell * as.vector(center_vals))) >
-             rep(1, M) %o% abs(-lam_cell * as.vector(est_vals)))
+    colMeans(abs(dev(draws_logit, -lam_cell * as.vector(center_vals))) >=
+             rep(1, M) %o% (abs(-lam_cell * as.vector(est_vals)) * (1 - 1e-12)))
   item_df <- function(est_mat, e, p = NULL) {
     s <- .summarise_draws(as.vector(est_mat), e, sig, ci_rule, ci_shape_dif)
     if (!is.null(p)) s$p <- p
@@ -355,8 +357,14 @@
   }
   logit_p <- metric == "difficulty"
   residual <- item_df(est$eps, e_eps, if (logit_p) p_logit(d$eps_logit, g_center$eps, est$eps))
+  # residuals that are zero by construction cannot be estimated: NA, and left
+  # out of the Benjamini-Hochberg adjustment
+  structural <- .structural_zero(fit$alpha.vec, W, K, metric)
+  dimnames(structural) <- list(NULL, cov_names)
+  num <- setdiff(names(residual), c("item", "covariate"))
+  residual[as.vector(structural), num] <- NA
   residual$p_bh <- stats::p.adjust(residual$p, "BH")
-  residual$flag <- residual$p_bh < fdr
+  residual$flag <- !is.na(residual$p_bh) & residual$p_bh < fdr
   total <- item_df(est$nu_total, e_nu, if (logit_p) p_logit(d$total_logit, g_center$nu_total, est$nu_total))
   impact <- cbind(data.frame(covariate = cov_names),
                   .summarise_draws(est$alpha, e_alpha, sig, ci_rule, ci_shape_effects))
@@ -431,7 +439,7 @@
   out <- list(
     residual = residual, total = total, gamma = gamma, variance = variance, slopes = slopes, guessing = guessing,
     category_effects = category_effects, joint = joint, impact = impact,
-    impact_by_category = impact_by_category, point = est,
+    impact_by_category = impact_by_category, point = est, structural_zero = structural,
     # cells the threshold centering kept off the fitted plane (J x K logical;
     # NULL for other centers)
     off_plane = if (center == "threshold") matrix(!small, J, K, dimnames = list(NULL, cov_names)) else NULL,

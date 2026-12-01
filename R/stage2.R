@@ -79,7 +79,28 @@
     if (!is.null(mid)) coef <- mid
   }
   names(coef) <- colnames(X)
-  list(coef = coef, resid = as.vector(y - X %*% coef), nonunique = nonunique)
+  # residuals of the items the solution passes through are 0 up to round-off;
+  # make them exactly 0, so that "estimate 0" is a well-defined value
+  resid <- as.vector(y - X %*% coef)
+  resid[abs(resid) < 1e-10 * max(1, abs(y))] <- 0
+  list(coef = coef, resid = resid, nonunique = nonunique)
+}
+
+# Cells whose residual is zero by construction: item j's residual for person
+# covariate c is fit exactly whenever the j-th unit vector lies in the column
+# space of the Stage-2 design (leverage 1), e.g. the only item in a category
+# of a categorical item covariate. Such residual DIF cannot be estimated.
+# Returns a J x C logical matrix.
+.structural_zero <- function(lambda, W, C, metric = c("difficulty", "logit")) {
+  metric <- match.arg(metric)
+  J <- length(lambda)
+  W_list <- .as_W_list(W, C, J)
+  out <- vapply(seq_len(C), function(c) {
+    q <- qr(.ml1_design(lambda, W_list[[c]], metric))
+    Q <- qr.Q(q)[, seq_len(q$rank), drop = FALSE]
+    rowSums(Q^2) > 1 - 1e-8
+  }, logical(J))
+  matrix(out, J, C)
 }
 
 # Average of the quantile-regression solutions on either side of tau = 0.5,

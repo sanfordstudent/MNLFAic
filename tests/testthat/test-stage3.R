@@ -26,7 +26,12 @@ test_that("null centering without item covariates reproduces Chen et al.'s infer
                                  draws = "anchored")
   expect_equal(inf0$residual$est, as.vector(o$gamma_ml1), tolerance = 1e-12)
   expect_equal(inf0$impact$est, o$beta_ml1, tolerance = 1e-12)
-  expect_equal(inf0$residual$p, as.vector(o$p_values), tolerance = 1e-12)
+  # Chen et al.'s p-value is mean(|e| > |est|); the package counts ties
+  # (>=), so residuals estimated as exactly 0 get p = 1
+  z <- inf0$residual$est == 0
+  expect_true(any(z))
+  expect_equal(inf0$residual$p[!z], as.vector(o$p_values)[!z], tolerance = 1e-12)
+  expect_true(all(inf0$residual$p[z] == 1))
   expect_equal(inf0$residual$ci_low, as.vector(o$CI_low), tolerance = 1e-12)
   expect_equal(inf0$residual$ci_high, as.vector(o$CI_high), tolerance = 1e-12)
 })
@@ -159,4 +164,34 @@ test_that("end to end: difficulty metric (J = 60, N = 2500)", {
   tz <- as.vector(eps) == 0
   expect_lte(sum(inf$residual$flag & tz), 2)
   expect_gt(mean(sign(inf$residual$est[!tz]) == sign(as.vector(eps)[!tz])), 0.8)
+})
+
+test_that("zero residuals: an estimate of 0 has p = 1, and ties count as extreme", {
+  e <- cbind(c(0, 0.2, -0.3, 0), c(0.5, -0.5, 0.1, -0.1))
+  s <- .summarise_draws(c(0, 0.5), e, 0.05, "paper")
+  expect_equal(s$p, c(1, 0.5))                 # |e| >= |est|: the draws at +-0.5 count
+  # basis residuals are exactly 0 after Stage 2
+  set.seed(5)
+  r <- .ml1_itemcov(matrix(stats::rnorm(10), 10, 1), stats::runif(10, 0.5, 2))
+  expect_true(any(r$eps == 0))
+})
+
+test_that("a residual fit exactly by the item covariates is NA, with a warning", {
+  skip_on_cran()
+  dom <- c("geometry", rep(c("number", "data"), 6))          # one geometry item
+  sim <- simulate_mnlfa_ic(data.frame(g = rep(0:1, 300)), ~ g, item_data = data.frame(domain = dom), item = ~ domain,
+                           slopes = rep(1.2, 13), intercepts = seq(-1, 1, length.out = 13), impact = 0.3,
+                           item_omit = list(domain = "number"), seed = 4)
+  expect_warning(fit <- mnlfa_ic(sim$responses, sim$person_data, ~ g, item_data = sim$item_data, item = ~ domain,
+                                 control = mnlfa_control(M = 300, n_pilot = 100, seed = 1, item_omit = list(domain = "number"))),
+                 "residual DIF of Item1 cannot be estimated")
+  expect_true(.structural_zero_of(fit)[1, 1])
+  expect_false(any(.structural_zero_of(fit)[-1, 1]))
+  res <- fit$inference$residual
+  expect_true(all(is.na(res[1, c("est", "se", "ci_low", "ci_high", "p", "p_bh")])))
+  expect_false(res$flag[1])
+  expect_false(anyNA(res$p[-1]))
+  expect_equal(res$p_bh[-1], stats::p.adjust(res$p[-1], "BH"))
+  expect_true(is.na(coef(fit, "residual")[1, 1]))
+  expect_false(is.na(coef(fit, "total")[1, 1]))
 })

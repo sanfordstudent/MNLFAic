@@ -274,7 +274,9 @@ print.summary.mnlfa_ic <- function(x, digits = 3, ...) {
 #'   mean), `"variance"` (impact on the latent log-variance), `"effects"`
 #'   (item-covariate effects on DIF, with implied categories), `"residual"` or
 #'   `"total"` (residual and total DIF, items in rows and person covariates in
-#'   columns), `"slopes"` or `"intercepts"` (baseline item parameters, for the
+#'   columns; residual DIF is `NA` where the item covariates fit an item
+#'   exactly, e.g. the only item in a category), `"slopes"` or `"intercepts"`
+#'   (baseline item parameters, for the
 #'   reference person with all covariates at 0), or `"guessing"` (the lower
 #'   asymptotes of 3PL items, fixed or estimated; `NA` for other items).
 #' @param ... Unused.
@@ -299,7 +301,7 @@ coef.mnlfa_ic <- function(object, type = c("mean", "variance", "effects", "resid
         e <- .full_category_effects(s2$gamma[[c]], des); stats::setNames(e, paste(c, names(e), sep = ":")) }))
       out
     },
-    residual = s2$eps,
+    residual = { e <- s2$eps; e[.structural_zero_of(object)] <- NA; e },
     total = s2$nu_total,
     slopes = f$alpha.vec,
     intercepts = f$beta.vec,

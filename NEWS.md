@@ -18,6 +18,20 @@
   slope-intercept form, whose Stage-2 design has unweighted columns for
   categorical item covariates, ties also occur in some bootstrap draws with
   2PL items.
+* Residual-DIF p-values now count a bootstrap draw exactly as extreme as the
+  estimate: p = mean(|e| >= |est|), where it was mean(|e| > |est|). Residuals
+  on the fitted plane were 0 only up to round-off, so such ties, mainly draws
+  in which a residual is 0, were counted or not by round-off (and could
+  depend on the anchor). Stage 2 now sets them to exactly 0. A residual
+  estimated as 0 now has p = 1 (it could get a small p-value, and a flag,
+  before). With the default threshold centering, other p-values rise by at
+  most a few draws' share; with `center = "estimate"`, where draws often
+  return a residual to 0, they can rise considerably.
+* A residual whose item is fit exactly by the item covariates, such as the
+  only item in a category of a categorical item covariate, cannot be
+  estimated. `mnlfa_ic()` now warns, and its residual DIF is reported as `NA`
+  and left out of the Benjamini-Hochberg adjustment (previously an estimate of
+  0 with a meaningless p-value).
 
 * New `itemtype` argument of `mnlfa_ic()` (and `mnlfa_fit()`): `"2PL"`
   (default), `"1PL"` (one slope shared by all items and estimated; the latent

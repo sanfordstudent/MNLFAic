@@ -18,7 +18,9 @@
 mean), \code{"variance"} (impact on the latent log-variance), \code{"effects"}
 (item-covariate effects on DIF, with implied categories), \code{"residual"} or
 \code{"total"} (residual and total DIF, items in rows and person covariates in
-columns), \code{"slopes"} or \code{"intercepts"} (baseline item parameters, for the
+columns; residual DIF is \code{NA} where the item covariates fit an item
+exactly, e.g. the only item in a category), \code{"slopes"} or \code{"intercepts"}
+(baseline item parameters, for the
 reference person with all covariates at 0), or \code{"guessing"} (the lower
 asymptotes of 3PL items, fixed or estimated; \code{NA} for other items).}
 

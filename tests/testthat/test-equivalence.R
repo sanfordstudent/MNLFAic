@@ -99,11 +99,15 @@ test_that("Stage 3 matches exactly given the same fit and seed", {
     # the reference implementation's default DIF interval shape was equal-tailed
     r <- do.call(.dif_inference_itemcov, c(list(f, W, des, M = 1000, seed = 11, ci_shape_dif = "equal", draws = "anchored"), args[[case]]))
     for (tab in c("residual", "total", "gamma", "category_effects", "joint", "impact", "impact_by_category"))
-      # In the logit form the Stage-2 design has unweighted category columns, so
-      # Stage 2 ties in some draws (even categories); the package uses the
-      # midpoint of the solutions there, the reference one end. Those draws
-      # differ, the others are identical.
-      if (!is.null(ref[[tab]])) expect_same_table(r[[tab]], ref[[tab]], tol = if (case == "logit") 0.05 else 1e-10)
+      if (!is.null(ref[[tab]])) {
+        if (case == "logit") {
+          # In the logit form the Stage-2 design has unweighted category
+          # columns, so Stage 2 ties in some draws (even categories); the
+          # package uses the midpoint of the solutions there, the reference
+          # one end. Those draws differ, the others are identical.
+          expect_same_table(r[[tab]], ref[[tab]], tol = 0.02, ties = 0.02, monotone = FALSE)
+        } else expect_same_table(r[[tab]], ref[[tab]], ties = if (case == "estimate") 1 else 0.05)
+      }
     expect_equal(as.numeric(r$settings$threshold_value), as.numeric(ref$settings$threshold_value))
     expect_equal(r$settings$n_residuals_zeroed, ref$settings$n_residuals_zeroed)
   }
