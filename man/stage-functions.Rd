@@ -125,7 +125,10 @@ units of \code{form} (difficulty units by default), although \code{dif} is on th
 logit scale.
 \item \code{ml1_inference()}: the inference tables that an \code{mnlfa_ic} fit stores in
 \code{fit$inference} (\code{impact}, \code{category_effects}, \code{residual}, \code{total},
-\code{joint}, ...).
+\code{joint}, ...). Residual- and total-DIF p-values are computed on the logit
+scale; in the difficulty form, \code{p_difficulty} also gives them on the
+difficulty scale (a list with vectors \code{residual} and \code{total}, in the row
+order of those tables), for comparison only: flags use the logit scale.
 \item \code{ml1_condition_check()}: a list with \code{holds}, \code{rho} and \code{reason}.
 \item \code{ml1_tolerance_table()}: a data frame, as in \code{\link[=diagnose]{diagnose()}}.
 }

@@ -76,7 +76,10 @@
 #'   logit scale.
 #' * `ml1_inference()`: the inference tables that an `mnlfa_ic` fit stores in
 #'   `fit$inference` (`impact`, `category_effects`, `residual`, `total`,
-#'   `joint`, ...).
+#'   `joint`, ...). Residual- and total-DIF p-values are computed on the logit
+#'   scale; in the difficulty form, `p_difficulty` also gives them on the
+#'   difficulty scale (a list with vectors `residual` and `total`, in the row
+#'   order of those tables), for comparison only: flags use the logit scale.
 #' * `ml1_condition_check()`: a list with `holds`, `rho` and `reason`.
 #' * `ml1_tolerance_table()`: a data frame, as in [diagnose()].
 #' @examples
