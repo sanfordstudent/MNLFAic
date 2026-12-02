@@ -1,4 +1,4 @@
-# MNLFAic (development version)
+# MNLFAic 0.2.0
 
 * Stage-3 results no longer depend on the Stage-1 anchor. The bootstrap drew
   the anchored Stage-1 parameters (slope-intercept form), in which a change of
